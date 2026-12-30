@@ -226,25 +226,29 @@ const formErro = () => `<section class="card"><h2>Cadastrar erro ou chute consci
 
 /* ---------- enciclopédia ---------- */
 // é comum a todos os editais: ignora o seletor do topo e tem o próprio filtro
-let filtroWiki = '';
+let filtroWiki = null; // null = preenchido sozinho com o edital selecionado; '' = todos
 let editQ = null, anotando = null;
 let abaWiki = 'artigo'; // artigo | erros
+let grupoSel = null; // matéria aberta com todas as suas questões
 const fq = { assunto: '', motivo: '', formato: '' };
 const fechados = new Set(); // grupos de assunto recolhidos
 const filtrando = () => Object.values(fq).some(Boolean);
 const casa = q => (!fq.assunto || q.assunto === fq.assunto) && (!fq.motivo || q.motivo === fq.motivo)
   && (!fq.formato || formatoDe(q) === fq.formato);
 const limparFiltros = () => Object.assign(fq, { assunto: '', motivo: '', formato: '' });
-const doCaderno = () => tudo.nodes.filter(n => (!filtroWiki || n.edital_id === filtroWiki || (n.tags || []).includes(filtroWiki))
+const editalWiki = () => filtroWiki ?? atual;
+const mexeuNosFiltros = () => editalWiki() !== atual || filtrando();
+const doCaderno = () => tudo.nodes.filter(n => (!editalWiki() || n.edital_id === editalWiki() || (n.tags || []).includes(editalWiki()))
   && !tudo.nodes.some(f => f.parent_id === n.id) && (!filtrando() || (n.questoes || []).some(casa)));
 const filtroQ = (chave, rotuloF, todos, opcoesF) => `<label>${rotuloF}<select data-fq="${chave}"><option value="">${todos}</option>${opcoesF.map(([v, t]) =>
   `<option value="${esc(v)}" ${fq[chave] === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
-const filtrosWiki = () => `<details class="filtros" ${filtroWiki || filtrando() ? 'open' : ''}><summary>Filtros</summary>
+const filtrosWiki = () => `<details class="filtros" ${mexeuNosFiltros() ? 'open' : ''}><summary>Filtros · ${esc(tudo.editais.find(e => e.id === editalWiki())?.nome || 'Todos os editais')}</summary>
   <label>Edital<select id="filtro-wiki"><option value="">Todos os editais</option>${tudo.editais.map(e =>
-    `<option value="${e.id}" ${e.id === filtroWiki ? 'selected' : ''}>${esc(e.nome)}</option>`).join('')}</select></label>
+    `<option value="${e.id}" ${e.id === editalWiki() ? 'selected' : ''}>${esc(e.nome)}</option>`).join('')}</select></label>
   ${filtroQ('assunto', 'Assunto', 'Todos os assuntos', assuntos().map(t => [t, nomeAssunto(t)]))}
   ${filtroQ('motivo', 'Motivo do erro', 'Todos os motivos', MOTIVOS.map(m => [m, NOMES[m]]))}
-  ${filtroQ('formato', 'Tipo de questão', 'Todos os tipos', [['ce', 'Certo/Errado'], ['multi', 'Múltipla escolha']])}</details>`;
+  ${filtroQ('formato', 'Tipo de questão', 'Todos os tipos', [['ce', 'Certo/Errado'], ['multi', 'Múltipla escolha']])}
+  <button type="button" data-wiki="limpar" ${mexeuNosFiltros() ? '' : 'disabled'}>Limpar filtros</button></details>`;
 const nomesEditais = n => [n.edital_id, ...(n.tags || [])].map(id => tudo.editais.find(e => e.id === id)?.nome).filter(Boolean)
   .map(s => s.replace(/\s+/g, '_'));
 // Prioridade de revisão pelos erros das últimas 3 sessões (chute consciente conta como erro)
@@ -393,21 +397,50 @@ const seletorCadernos = () => {
 };
 
 const cartaoQuestao = (q, i, n) => {
-  const outros = tudo.nodes.filter(x => x.id !== n.id && (x.questoes || []).some(y => mesma(y, q))).map(x => ({ n: x }));
-  if (editQ === i) return `<form class="questao f-q" id="f-editar-q" data-q="${i}">${camposQuestao('f-editar-q', q)}
+  const outros = tudo.nodes.filter(x => (grupoSel || x.id !== n.id) && (x.questoes || []).some(y => mesma(y, q))).map(x => ({ n: x }));
+  const aqui = !grupoSel || n.id === temaSel; // o número da questão se repete entre cadernos
+  if (aqui && editQ === i) return `<form class="questao f-q" id="f-editar-q" data-q="${i}">${camposQuestao('f-editar-q', q)}
     <div class="cadernos">${seletorCadernos()}</div>
     <div class="row"><button class="pri">Salvar alterações</button><button type="button" data-wiki="cancelar-q">Cancelar</button></div></form>`;
-  return `<article class="questao">
+  return `<article class="questao" data-no="${n.id}">
     <div class="row">${linkID(q)}${pilula(q.motivo)}${q.vezes > 1 ? `<span class="motivo-tag vermelho">repetida ${q.vezes}x</span>` : ''}
       ${outros.map(x => `<button type="button" class="tambem" data-nota="${x.n.id}" title="Também está em ${esc(x.n.nome)}">${esc(partesNome(x.n).codigo || x.n.nome)}</button>`).join('')}
       ${q.datas ? `<span class="mu">${q.datas.map(br).join(', ')}</span>` : ''}<span class="espaco"></span>
       <button class="icone" data-wiki="editar-q" data-q="${i}" title="Editar" aria-label="Editar questão"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
       <button class="icone x" data-wiki="apagar-q" data-q="${i}" title="Excluir" aria-label="Excluir questão">×</button></div>
     ${corpoQuestao(q)}
-    ${anotando === i ? `<form id="f-erro" data-q="${i}">${campoRico('erro', 'O que errei', 'errei', q.erro)}<button class="pri">Salvar</button></form>`
+    ${aqui && anotando === i ? `<form id="f-erro" data-q="${i}">${campoRico('erro', 'O que errei', 'errei', q.erro)}<button class="pri">Salvar</button></form>`
       : q.erro ? `<div class="o-erro"><strong>O que errei:</strong> <div>${rico(q.erro)}</div></div>`
       : `<button class="anotar" data-wiki="anotar" data-q="${i}">+ Anotar o que errei</button>`}
   </article>`;
+};
+
+const chipsMotivo = qs => {
+  const base = qs.filter(q => (!fq.assunto || q.assunto === fq.assunto) && (!fq.formato || formatoDe(q) === fq.formato));
+  const chips = [['', 'Todos', base.length], ...MOTIVOS.map(m => [m, NOMES[m], base.filter(q => q.motivo === m).length]).filter(c => c[2] || fq.motivo === c[0])];
+  return `<div class="row chips"><span class="mu">Motivo:</span>${chips.map(([m, t, c]) =>
+    `<button data-wiki="motivo" data-m="${m}" aria-pressed="${fq.motivo === m}">${t} · ${c}</button>`).join('')}</div>`;
+};
+const gruposAssunto = visiveis => [...new Set(visiveis.map(x => x.q.assunto || ''))]
+  .map(a => ({ a, itens: visiveis.filter(x => (x.q.assunto || '') === a) })).sort((x, y) => y.itens.length - x.itens.length)
+  .map(({ a, itens }) => `<section class="grupo">
+    <button class="grupo-topo" data-wiki="grupo" data-g="${esc(a)}" aria-expanded="${!fechados.has(a)}">
+      <span class="seta">${fechados.has(a) ? '▸' : '▾'}</span><span class="nome">${esc(nomeAssunto(a))}</span>
+      <span>Próxima revisão: ${br(menorData(itens.map(x => proximaQuestao(x.q))))}</span>
+      <span class="mu">${itens.length} ${itens.length === 1 ? 'questão' : 'questões'}</span></button>
+    ${fechados.has(a) ? '' : itens.map(x => cartaoQuestao(x.q, x.i, x.n)).join('')}</section>`).join('');
+
+// todas as questões de uma matéria; a que está em vários cadernos aparece uma vez
+const materia = (nome, temas) => {
+  const todas = [];
+  temas.filter(t => raizDe(t).nome === nome).forEach(n => (n.questoes || []).forEach((q, i) => {
+    if (!todas.some(x => mesma(x.q, q))) todas.push({ q, i, n });
+  }));
+  const visiveis = todas.filter(x => casa(x.q));
+  return `<div class="titulo-tela"><h1>${esc(nome)}</h1></div>
+    <div class="mu">${visiveis.length} ${visiveis.length === 1 ? 'questão' : 'questões'} neste grupo</div>
+    ${chipsMotivo(todas.map(x => x.q))}
+    ${gruposAssunto(visiveis) || '<div class="vazio">Nenhuma questão neste grupo com estes filtros.</div>'}`;
 };
 
 const artigo = n => {
@@ -453,19 +486,9 @@ const artigo = n => {
     <div class="texto">${corpo(n) || '<p class="mu">Artigo ainda vazio. Clique em "Editar artigo" para escrever.</p>'}</div></article>`;
 
   const visiveis = qs.map((q, i) => ({ q, i })).filter(x => casa(x.q));
-  const semMotivo = qs.filter(q => (!fq.assunto || q.assunto === fq.assunto) && (!fq.formato || formatoDe(q) === fq.formato));
-  const chips = [['', 'Todos', semMotivo.length], ...MOTIVOS.map(m => [m, NOMES[m], semMotivo.filter(q => q.motivo === m).length]).filter(c => c[2] || fq.motivo === c[0])];
-  const grupos = [...new Set(visiveis.map(x => x.q.assunto || ''))].map(a => ({ a, itens: visiveis.filter(x => (x.q.assunto || '') === a) }))
-    .sort((x, y) => y.itens.length - x.itens.length);
   return `${topo}${sub}
-    <div class="row chips"><span class="mu">Motivo:</span>${chips.map(([m, t, c]) =>
-      `<button data-wiki="motivo" data-m="${m}" aria-pressed="${fq.motivo === m}">${t} · ${c}</button>`).join('')}</div>
-    ${grupos.map(({ a, itens }) => `<section class="grupo">
-      <button class="grupo-topo" data-wiki="grupo" data-g="${esc(a)}" aria-expanded="${!fechados.has(a)}">
-        <span class="seta">${fechados.has(a) ? '▸' : '▾'}</span><span class="nome">${esc(nomeAssunto(a))}</span>
-        <span>Próxima revisão: ${br(menorData(itens.map(x => proximaQuestao(x.q))))}</span>
-        <span class="mu">${itens.length} ${itens.length === 1 ? 'questão' : 'questões'}</span></button>
-      ${fechados.has(a) ? '' : itens.map(x => cartaoQuestao(x.q, x.i, n)).join('')}</section>`).join('')
+    ${chipsMotivo(qs)}
+    ${gruposAssunto(visiveis.map(x => ({ ...x, n })))
     || `<div class="vazio">${qs.length ? 'Nenhuma questão com estes filtros.' : 'Nenhum erro cadastrado neste tema. Clique em "Registrar bateria" para cadastrar.'}</div>`}`;
 };
 const comNota = () => doCaderno().filter(n => n.resumo || n.nota || n.pegadinhas || (n.questoes || []).length).sort((a, b) => caminho(a).localeCompare(caminho(b), 'pt'));
@@ -656,19 +679,19 @@ const telas = {
 
   caderno() {
     const temas = doCaderno().sort((x, y) => caminho(x).localeCompare(caminho(y), 'pt'));
-    if (!temas.length) return filtroWiki || filtrando()
+    if (!temas.length) return tudo.nodes.length
       ? `<div class="wiki"><div class="vazio">Nada encontrado com estes filtros.</div><aside>${filtrosWiki()}</aside></div>` : vazio;
     const n = temas.find(x => x.id === temaSel) || temas[0];
     temaSel = n.id;
     const materias = [...new Set(temas.map(t => raizDe(t).nome))].sort((x, y) => x.localeCompare(y, 'pt'));
     const nomeTema = x => caminho(x).split(' > ').slice(1).join(' › ') || x.nome;
-    const indice = materias.map(m => `<details ${m === raizDe(n).nome ? 'open' : ''}><summary>${esc(m)}</summary>
+    const indice = materias.map(m => `<details ${m === (grupoSel || raizDe(n).nome) ? 'open' : ''}><summary data-materia="${esc(m)}" class="${m === grupoSel ? 'on' : ''}" title="Ver todas as questões de ${esc(m)}">${esc(m)}</summary>
       ${temas.filter(t => raizDe(t).nome === m).map(t => {
         const c = (t.questoes || []).length, tem = c || t.resumo || t.nota || t.pegadinhas;
-        return `<button class="verbete ${t === n ? 'on' : ''} ${tem ? 'tem' : ''}" data-nota="${t.id}"
+        return `<button class="verbete ${t === n && !grupoSel ? 'on' : ''} ${tem ? 'tem' : ''}" data-nota="${t.id}"
         data-busca="${esc(semAcento([caminho(t), texto(corpo(t)), ...(t.questoes || []).flatMap(q => [q.ref, q.assunto && legivel(q.assunto), textoRico(q.comentario), textoRico(q.erro)])].join(' ')))}"><span>${esc(nomeTema(t))}</span><span>${c || ''}</span></button>`;
       }).join('')}</details>`).join('');
-    return `<div class="wiki"><div class="principal">${artigo(n)}</div>
+    return `<div class="wiki"><div class="principal">${grupoSel ? materia(grupoSel, temas) : artigo(n)}</div>
       <aside aria-label="Filtros e tópicos"><input id="busca" type="search" placeholder="Buscar na enciclopédia" aria-label="Buscar na enciclopédia">
       ${filtrosWiki()}<nav class="indice" aria-label="Tópicos">${indice}</nav><button class="link mu" data-acao="md">Exportar em Markdown</button></aside></div>`;
   },
@@ -742,11 +765,11 @@ const irPara = () => { editQ = anotando = null; editando = false; praticando = n
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   const { tab: t, acao, id, ver, semana: sem, nota, escolher, visao: v, abrir, excluir } = b.dataset;
-  if (nota) { temaSel = nota; irPara(); desenhar(); scrollTo(0, 0); }
+  if (nota) { temaSel = nota; grupoSel = null; irPara(); desenhar(); scrollTo(0, 0); }
   if (ver) { diaSel = ver; desenhar(); }
   if (sem) { semana = diaSel = sem; desenhar(); }
   if (t) { tab = t; imgs['f-questao'] = []; irPara(); desenhar(); }
-  if (acao === 'ver-erros') { temaSel = id; abaWiki = 'erros'; filtroWiki = ''; limparFiltros(); irPara(); tab = 'caderno'; desenhar(); scrollTo(0, 0); }
+  if (acao === 'ver-erros') { grupoSel = null; temaSel = id; abaWiki = 'erros'; filtroWiki = null; limparFiltros(); irPara(); tab = 'caderno'; desenhar(); scrollTo(0, 0); }
   if (acao === 'registrar') {
     const no = tudo.nodes.find(x => x.id === id); // pela enciclopédia o tema pode ser de outro edital
     if (no && no.edital_id !== atual) { atual = no.edital_id; guardarEscolha(); }
@@ -807,6 +830,7 @@ document.addEventListener('change', async e => {
     catch (err) { alert('Não foi possível importar: ' + err.message); }
   }
   if (el.id === 'sel-edital') {
+    filtroWiki = null;
     if (el.value === 'novo') {
       const nome = prompt('Nome do novo edital (ex.: SEFAZ BA)')?.trim();
       if (nome) atual = (await inserir('editais', { nome })).id;
@@ -929,7 +953,9 @@ document.addEventListener('submit', async e => {
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-wiki]'); if (!b) return;
   const { wiki, q } = b.dataset;
+  if (b.closest('[data-no]')) temaSel = b.closest('[data-no]').dataset.no;
   const no = tudo.nodes.find(x => x.id === temaSel), i = +q;
+  if (wiki === 'limpar') { filtroWiki = null; limparFiltros(); irPara(); }
   if (wiki === 'aba') { abaWiki = b.dataset.aba; editQ = anotando = null; }
   if (wiki === 'editar-q') { editQ = i; anotando = null; imgs['f-editar-q'] = (no.questoes[i].imagens || []).map(x => ({ ...x }));
     cadernosEdit = [no.id, ...tudo.nodes.filter(n => n.id !== no.id && (n.questoes || []).some(y => mesma(y, no.questoes[i]))).map(n => n.id)];
@@ -964,6 +990,12 @@ document.addEventListener('click', async e => {
   desenhar();
 });
 
+// clicar no nome da matéria mostra todas as questões dela; clicar de novo só recolhe a lista
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-materia]'); if (!t || grupoSel === t.dataset.materia) return;
+  e.preventDefault();
+  grupoSel = t.dataset.materia; irPara(); desenhar(); scrollTo(0, 0);
+});
 document.addEventListener('input', e => {
   const el = e.target;
   if (el.id === 'busca') {

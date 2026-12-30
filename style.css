@@ -211,3 +211,5 @@ input,textarea,select{color:var(--tx)}
 .caderno-tag{display:inline-flex;align-items:center;gap:4px;min-height:40px;padding:0 4px 0 12px;border:1px solid var(--ac);border-radius:20px;background:var(--sel2);font-size:13px}
 .caderno-tag button{border:0;min-height:32px;width:32px;padding:0;font-size:18px}
 .caderno-tag:not(:has(button)){padding-right:12px}
+.indice summary.on{background:var(--sel2);border-radius:8px}
+.filtros [data-wiki=limpar]{margin:4px 0 12px}
