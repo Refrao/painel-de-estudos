@@ -5,7 +5,11 @@ const hoje = () => new Date().toLocaleDateString('sv-SE');
 const dias = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
 const somaDias = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
 
-// aproveitamento = acertos registrados; o chute consciente fica guardado para revisão, sem descontar do número
+// taxa = acertos registrados (é o que aparece na tela). dominio desconta o chute consciente e decide a revisão.
+const dominio = bs => {
+  const t = bs.reduce((s, b) => s + b.total, 0);
+  return t ? bs.reduce((s, b) => s + b.acertos - b.chutes, 0) / t : null;
+};
 const taxa = bs => {
   const t = bs.reduce((s, b) => s + b.total, 0);
   return t ? bs.reduce((s, b) => s + b.acertos, 0) / t : null;
@@ -27,11 +31,11 @@ function estado(node, baterias, dataRef = hoje()) {
   baterias.filter(b => b.node_id === node.id).forEach(b => (porDia[b.data] ||= []).push(b));
   const datas = Object.keys(porDia).sort();
   let intervalo = REGRAS.intervaloInicial;
-  datas.forEach(d => intervalo = proximoIntervalo(intervalo, taxa(porDia[d])));
+  datas.forEach(d => intervalo = proximoIntervalo(intervalo, dominio(porDia[d])));
   const ultima = datas.at(-1) || null;
   const recente = ultima ? taxa(datas.slice(-3).flatMap(d => porDia[d])) : null;
   const atual = ultima ? taxa(porDia[ultima]) : null;
-  const erro = ultima ? Math.max(0.05, 1 - atual) : 1;
+  const erro = ultima ? Math.max(0.05, 1 - dominio(porDia[ultima])) : 1;
   const desde = ultima ? Math.max(1, dias(ultima, dataRef)) : REGRAS.diasNuncaVisto;
   const proxima = ultima ? somaDias(ultima, intervalo) : null;
   return {

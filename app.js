@@ -254,29 +254,30 @@ const filtrosWiki = () => `<details class="filtros" ${filtroWiki || filtrando() 
   <button type="button" data-wiki="limpar" ${filtroWiki || filtrando() ? '' : 'disabled'}>Limpar filtros</button></details>`;
 const nomesEditais = n => [n.edital_id, ...(n.tags || [])].map(id => tudo.editais.find(e => e.id === id)?.nome).filter(Boolean)
   .map(s => s.replace(/\s+/g, '_'));
-// Prioridade de revisão pelos erros das últimas 3 sessões, como registrados
+// Prioridade de revisão pelos erros e incertezas (chutes conscientes) das últimas 3 sessões
 const prioridade = n => {
   const bs = tudo.baterias.filter(b => b.node_id === n.id);
   if (!bs.length) return null;
   const datas = [...new Set(bs.map(b => b.data))].sort().slice(-3);
   const ult = bs.filter(b => datas.includes(b.data));
   const total = ult.reduce((s, b) => s + b.total, 0);
-  const erros = ult.reduce((s, b) => s + b.total - b.acertos, 0);
+  const erros = ult.reduce((s, b) => s + b.total - b.acertos + b.chutes, 0);
   const erro = erros / total;
+  const incertezas = ult.reduce((s, b) => s + b.chutes, 0);
   const [nivel, ordem, cor] = erro >= .3 ? (n.peso >= 4 ? ['Crítica', 0, 'bad'] : ['Alta', 1, 'bad'])
     : erro >= .15 ? ['Média', 2, 'ac'] : ['Baixa', 3, 'ok'];
   const recentes = (n.questoes || []).filter(q => !q.datas || q.datas.some(d => d >= datas[0]));
   const comum = contarMotivos(recentes).sort((a, b) => b[1] - a[1])[0];
-  return { nivel, ordem, cor, erro, erros, total, peso: n.peso, principal: NOMES[comum?.[0]] || '—' };
+  return { nivel, ordem, cor, erro, erros, incertezas, total, peso: n.peso, principal: NOMES[comum?.[0]] || '—' };
 };
 const tabelaPrioridade = temas => {
   const lista = temas.map(n => ({ n, p: prioridade(n) })).filter(x => x.p)
     .sort((a, b) => a.p.ordem - b.p.ordem || b.p.peso * b.p.erro - a.p.peso * a.p.erro);
   return `<section class="card"><h2>Prioridade de revisão</h2>
-    <p class="mu">Erro nas últimas 3 sessões: 30% ou mais = Alta (Crítica se peso 4 ou 5) · 15% a 29% = Média · abaixo de 15% = Baixa.</p>
-    ${lista.length ? `<div class="scroll"><table><tr><th>Prioridade</th><th>Tema</th><th>Erros</th><th>Erro mais comum</th></tr>${lista.map(({ n, p }) =>
+    <p class="mu">Erros + incertezas (chutes conscientes) nas últimas 3 sessões: 30% ou mais = Alta (Crítica se peso 4 ou 5) · 15% a 29% = Média · abaixo de 15% = Baixa.</p>
+    ${lista.length ? `<div class="scroll"><table><tr><th>Prioridade</th><th>Tema</th><th>Erros + Incertezas</th><th>Erro mais comum</th></tr>${lista.map(({ n, p }) =>
       `<tr><td class="${p.cor}">${p.nivel}</td><td><button class="link" data-nota="${n.id}">${esc(caminho(n))}</button></td>
-      <td>${p.erros}/${p.total} (${pct(p.erro)})</td><td>${p.principal}</td></tr>`).join('')}</table></div>`
+      <td>${p.erros - p.incertezas} + ${p.incertezas} = ${p.erros}/${p.total} (${pct(p.erro)})</td><td>${p.principal}</td></tr>`).join('')}</table></div>`
       : '<p class="mu">Registre baterias para classificar os temas.</p>'}</section>`;
 };
 // texto simples com "## título", "- item" e **negrito**
