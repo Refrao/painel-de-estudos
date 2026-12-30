@@ -213,3 +213,4 @@ input,textarea,select{color:var(--tx)}
 .caderno-tag:not(:has(button)){padding-right:12px}
 .indice summary.on{background:var(--sel2);border-radius:8px}
 .filtros [data-wiki=limpar]{margin:4px 0 12px}
+.tag-edital{display:inline-block;padding:2px 8px;border-radius:6px;background:var(--sel2);font-size:12px}
