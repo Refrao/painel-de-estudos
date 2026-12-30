@@ -2,7 +2,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const pct = v => v == null ? '—' : Math.round(v * 100) + '%';
 const br = d => d ? d.split('-').reverse().join('/') : '—';
-const TABS = { plano: 'Plano do dia', fila: 'Performance por tópico', edital: 'Edital', bateria: 'Baterias', roi: 'ROI', caderno: 'Enciclopédia', simulado: 'Simulados' };
+const TABS = { plano: 'Plano do dia', edital: 'Edital', bateria: 'Baterias', fila: 'Performance por tópico', roi: 'ROI', caderno: 'Enciclopédia', simulado: 'Simulados' };
 const TIPOS = { desconhecimento: '#desconhecimento', esquecimento: '#esquecimento', teoria: '#teoria', pegadinha: '#pegadinha', desatencao: '#desatenção', lei_seca: '#lei_seca' };
 // motivos de uma questão ir para revisão: os tipos de erro e o chute consciente (acertou sem saber)
 const MOTIVOS = [...Object.values(TIPOS), '#chute_consciente'];
