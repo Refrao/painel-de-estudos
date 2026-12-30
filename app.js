@@ -3,7 +3,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};
 const pct = v => v == null ? '—' : Math.round(v * 100) + '%';
 const br = d => d ? d.split('-').reverse().join('/') : '—';
 const TABS = { plano: 'Plano do dia', fila: 'O que estudar', edital: 'Edital', bateria: 'Baterias', roi: 'ROI', caderno: 'Enciclopédia', simulado: 'Simulados' };
-const TIPOS = { teoria: '#teoria', pegadinha: '#pegadinha', desatencao: '#desatenção', lei_seca: '#lei_seca' };
+const TIPOS = { desconhecimento: '#desconhecimento', teoria: '#teoria', pegadinha: '#pegadinha', desatencao: '#desatenção', lei_seca: '#lei_seca' };
 const tudo = { editais: [], nodes: [], baterias: [], simulados: [], agenda: [] };
 const COM_EDITAL = ['nodes', 'simulados', 'agenda'];
 let atual = null; // edital selecionado

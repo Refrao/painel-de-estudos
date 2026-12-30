@@ -94,3 +94,6 @@ alter table public.nodes add column tags uuid[] not null default '{}';
 alter table public.nodes add column resumo text not null default '',
   add column pegadinhas text not null default '',
   add column questoes jsonb not null default '[]';
+
+-- tipo de erro "desconhecimento"
+alter table public.baterias add column desconhecimento int not null default 0;
