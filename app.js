@@ -90,35 +90,41 @@ const telas = {
     const importador = `<div class="card"><label>Importar agenda (arquivo .json)<input type="file" id="arq-agenda" accept=".json"></label></div>`;
     const datas = [...new Set(db.agenda.map(e => e.data))].sort();
     if (!datas.length) return importador;
-    const dia = diaSel || datas.find(d => d >= hoje()) || datas.at(-1);
+    // Revisões pelo desempenho (logic.js). Vencidas aparecem em "hoje".
+    const revs = {};
+    folhas().forEach(({ n, st }) => { if (st.proxima) (revs[st.proxima < hoje() ? hoje() : st.proxima] ||= []).push({ n, st }); });
+    const dia = diaSel || (revs[hoje()] ? hoje() : datas.find(d => d >= hoje()) || datas.at(-1));
     diaSel = dia;
-    const inicio = semana || (datas.some(d => d >= hoje() && d < somaDias(hoje(), 7)) ? hoje() : dia);
+    const inicio = semana || ([...datas, ...Object.keys(revs)].some(d => d >= hoje() && d < somaDias(hoje(), 7)) ? hoje() : dia);
     semana = inicio;
     const dias7 = [...Array(7)].map((_, i) => somaDias(inicio, i));
-    const eventos = db.agenda.filter(e => e.data === dia).sort((a, b) => a.inicio.localeCompare(b.inicio) || a.titulo.localeCompare(b.titulo));
-    const revisao = e => e.titulo.startsWith('Revisão BCB');
-    const itens = e => revisao(e)
-      ? e.descricao.split('\n').map(l => l.match(/^(D\+\d+) · (\w\d\d)/)).filter(Boolean).map(m => `${m[2]} ${m[1]}`)
-      : e.titulo.replace(/^BCB P3 – /, '').split(' + ').map(t => (e.inicio ? e.inicio + ' ' : '') + t);
+    // Os eventos D+1/D+7/D+30 da agenda ficam de fora: a revisão vem das baterias.
+    const doPlano = d => db.agenda.filter(e => e.data === d && !e.titulo.startsWith('Revisão BCB'))
+      .sort((a, b) => a.inicio.localeCompare(b.inicio) || a.titulo.localeCompare(b.titulo));
+    const eventos = doPlano(dia);
+    const itens = e => e.titulo.replace(/^BCB P3 – /, '').split(' + ').map(t => (e.inicio ? e.inicio + ' ' : '') + t);
     const semanaDe = d => new Date(d + 'T12:00').toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '');
     const colunas = dias7.map(d => {
-      const doDia = db.agenda.filter(e => e.data === d).sort((a, b) => a.inicio.localeCompare(b.inicio));
+      const doDia = doPlano(d);
       const feitos = doDia.filter(e => e.feito).length;
-      const celula = lista => lista.length
-        ? `<span class="cel">${lista.flatMap(e => itens(e).map(t => `<span class="chip ${e.feito ? 'feito' : ''} ${revisao(e) ? 'rev' : ''}">${esc(t)}</span>`)).join('')}</span>`
-        : '<span class="cel vazia"></span>';
+      const celula = chips => chips.length ? `<span class="cel">${chips.join('')}</span>` : '<span class="cel vazia"></span>';
+      const estudo = doDia.flatMap(e => itens(e).map(t => `<span class="chip ${e.feito ? 'feito' : ''}">${esc(t)}</span>`));
+      const revisar = (revs[d] || []).map(({ n, st }) => `<span class="chip rev ${st.proxima < hoje() ? 'atrasada' : ''}">${esc(n.nome)}</span>`);
       return `<button class="dia ${d === dia ? 'sel' : ''}" data-ver="${d}" aria-label="Ver ${br(d)}">
         <span class="topo"><span>${d === hoje() ? 'Hoje' : semanaDe(d)}</span><span>${br(d).slice(0, 5)}</span></span>
         <span class="topo"><span class="barra"><i style="width:${doDia.length ? feitos / doDia.length * 100 : 0}%"></i></span><span>${feitos}/${doDia.length}</span></span>
-        ${celula(doDia.filter(e => !revisao(e)))}${celula(doDia.filter(revisao))}</button>`;
+        ${celula(estudo)}${celula(revisar)}</button>`;
     }).join('');
     return `<div class="card row"><button data-semana="${somaDias(inicio, -7)}">← semana</button>
       <button data-semana="${hoje()}">Hoje</button><button data-semana="${datas.find(d => d >= hoje()) || datas.at(-1)}">Próximo do plano</button>
       <button data-semana="${somaDias(inicio, 7)}">semana →</button><input type="date" id="sel-dia" value="${dia}" aria-label="Ir para a data">
-      <span class="mu">Azul = estudo · verde = revisão</span></div>
+      <span class="mu">Azul = estudo · verde = revisão · vermelho = atrasada</span></div>
       <div class="scroll"><div class="agenda">${colunas}</div></div>
       <h2>${br(dia)}</h2>
-      ${eventos.length ? '' : '<div class="card">Nada planejado nesta data.</div>'}
+      ${eventos.length || revs[dia] ? '' : '<div class="card">Nada planejado nesta data.</div>'}
+      ${revs[dia] ? `<div class="card"><h2>Revisões</h2>${revs[dia].map(({ n, st }) => `<div class="node"><b>${esc(n.nome)}</b>
+        <span class="mu ${st.proxima < hoje() ? 'bad' : ''}">prevista para ${br(st.proxima)} · último acerto ${pct(st.atual)}</span>
+        <button data-acao="registrar" data-id="${n.id}">Registrar</button></div>`).join('')}</div>` : ''}
       ${eventos.map(e => {
         const codigos = [...new Set(e.descricao.match(/\b[PIRLBGESAMQD]\d{2}\b/g) || [])];
         const botoes = codigos.map(c => db.nodes.find(n => n.nome.startsWith(c + ' '))).filter(Boolean)
