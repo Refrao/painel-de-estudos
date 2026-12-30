@@ -50,3 +50,14 @@ main.larga{max-width:1500px}
 .ponto{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ln)}.ponto.hoje{background:var(--ok)}
 fieldset{border:0;padding:0;margin:10px 0}fieldset label{flex-direction:row;margin-right:10px}
 .nota{padding:8px 0;border-bottom:1px solid var(--ln)}
+.wiki{display:grid;grid-template-columns:320px minmax(0,1fr);gap:14px;align-items:start}
+.wiki aside{max-height:80vh;overflow:auto;position:sticky;top:8px}.wiki aside input{width:100%;margin-bottom:8px}
+.wiki summary{cursor:pointer;padding:6px 0;font-weight:600}
+.verbete{display:block;width:100%;text-align:left;border:0;background:none;padding:5px 8px}.verbete.on{background:var(--ln)}
+[hidden]{display:none!important}
+article{line-height:1.65;overflow-wrap:anywhere}.secao{border-bottom:1px solid var(--ln);padding-bottom:4px;margin-top:22px}
+.acoes{margin:12px 0}
+.alt{display:block;width:100%;text-align:left;margin-bottom:6px}.alt.certa{border:2px solid var(--ok)}.alt.errada{border:2px solid var(--bad)}
+@media(max-width:760px){.wiki{grid-template-columns:1fr}.wiki aside{position:static;max-height:45vh}}
+.verbete.on{color:var(--tx)}
+article li{margin-left:20px}

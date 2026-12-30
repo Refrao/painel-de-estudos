@@ -89,3 +89,8 @@ alter table public.agenda alter column edital_id set not null;
 
 -- Etiquetas: um tema pode cair em mais de um edital
 alter table public.nodes add column tags uuid[] not null default '{}';
+
+-- Enciclopédia: conteúdo e questões por tema
+alter table public.nodes add column resumo text not null default '',
+  add column pegadinhas text not null default '',
+  add column questoes jsonb not null default '[]';

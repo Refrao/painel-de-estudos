@@ -2,7 +2,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const pct = v => v == null ? '—' : Math.round(v * 100) + '%';
 const br = d => d ? d.split('-').reverse().join('/') : '—';
-const TABS = { plano: 'Plano do dia', fila: 'O que estudar', edital: 'Edital', bateria: 'Baterias', roi: 'ROI', caderno: 'Caderno de erros', simulado: 'Simulados' };
+const TABS = { plano: 'Plano do dia', fila: 'O que estudar', edital: 'Edital', bateria: 'Baterias', roi: 'ROI', caderno: 'Enciclopédia', simulado: 'Simulados' };
 const TIPOS = { teoria: '#teoria', pegadinha: '#pegadinha', desatencao: '#desatenção', lei_seca: '#lei_seca' };
 const tudo = { editais: [], nodes: [], baterias: [], simulados: [], agenda: [] };
 const COM_EDITAL = ['nodes', 'simulados', 'agenda'];
@@ -17,7 +17,7 @@ const db = {
   get baterias() { const ids = new Set(this.nodes.map(n => n.id)); return tudo.baterias.filter(b => ids.has(b.node_id)); }
 };
 const guardarEscolha = () => { try { localStorage.setItem('edital', atual); } catch {} };
-let semana = null, diaSel = null, materiaSel = null, temaSel = null, tab = 'plano', alvo = null, timer = null, fim = 0;
+let semana = null, diaSel = null, temaSel = null, editando = false, praticando = null, tab = 'plano', alvo = null, timer = null, fim = 0;
 const sb = CONFIG.url && CONFIG.key ? supabase.createClient(CONFIG.url, CONFIG.key) : null;
 
 /* ---------- armazenamento ---------- */
@@ -241,29 +241,18 @@ const telas = {
   caderno() {
     const temas = doCaderno().sort((x, y) => caminho(x).localeCompare(caminho(y), 'pt'));
     if (!temas.length) return vazio;
+    const n = temas.find(x => x.id === temaSel) || temas[0];
+    temaSel = n.id;
     const materias = [...new Set(temas.map(raizDe))].sort((x, y) => x.nome.localeCompare(y.nome, 'pt'));
-    const materia = materias.find(m => m.id === materiaSel) || materias[0];
-    const daMateria = temas.filter(n => raizDe(n) === materia);
-    const n = daMateria.find(x => x.id === temaSel) || daMateria[0];
-    materiaSel = materia.id; temaSel = n.id;
     const nomeTema = x => caminho(x).split(' > ').slice(1).join(' > ') || x.nome;
-    const opcao = (x, rotulo, sel) => `<option value="${x.id}" ${sel ? 'selected' : ''}>${esc(rotulo)}</option>`;
-    const etiquetas = x => [x.edital_id, ...(x.tags || [])].map(id => tudo.editais.find(e => e.id === id)).filter(Boolean)
-      .map(e => `<span class="tipo">${esc(e.nome)}</span>`).join(' ');
-    return `<form class="card" id="f-nota"><h2>Regra de ouro / pegadinha</h2><div class="grid">
-      <label>Matéria<select id="sel-materia">${materias.map(m => opcao(m, m.nome, m === materia)).join('')}</select></label>
-      <label>Tema<select id="sel-tema">${daMateria.map(x => opcao(x, nomeTema(x), x === n)).join('')}</select></label></div>
-      <fieldset class="row"><legend class="mu">Editais em que este tema cai</legend>${tudo.editais.map(e =>
-        `<label class="row"><input type="checkbox" name="tag" value="${e.id}" ${e.id === n.edital_id || (n.tags || []).includes(e.id) ? 'checked' : ''}
-        ${e.id === n.edital_id ? 'disabled' : ''}> ${esc(e.nome)}</label>`).join('')}</fieldset>
-      <p class="mu">Uma regra por linha. Cada linha vira um cartão no Anki.</p>
-      <textarea name="nota">${esc(n.nota)}</textarea><button class="pri">Salvar</button></form>
-      ${tabelaPrioridade(temas)}
-      <div class="card"><h2>Anotações deste edital</h2>${comNota().map(x => `<div class="nota"><button class="link" data-nota="${x.id}">
-        <b>${esc(caminho(x))}</b></button> ${selo(x)} ${etiquetas(x)}<div class="mu" style="white-space:pre-wrap">${esc(x.nota)}</div></div>`).join('')
-        || '<p class="mu">Nenhuma ainda.</p>'}</div>
-      <div class="card"><h2>Exportar</h2><div class="row"><button data-acao="md">Markdown (Obsidian)</button>
-      <button data-acao="csv">CSV (Anki)</button></div></div>`;
+    const temConteudo = x => (x.resumo || x.nota || x.pegadinhas || (x.questoes || []).length);
+    const indice = materias.map(m => `<details ${m === raizDe(n) ? 'open' : ''}><summary>${esc(m.nome)}</summary>
+      ${temas.filter(t => raizDe(t) === m).map(t => `<button class="verbete ${t === n ? 'on' : ''}" data-nota="${t.id}"
+        data-busca="${esc([caminho(t), t.resumo, t.nota, t.pegadinhas].join(' ').toLowerCase())}">${esc(nomeTema(t))}
+        ${temConteudo(t) ? '' : '<span class="mu">(vazio)</span>'} ${selo(t)}</button>`).join('')}</details>`).join('');
+    return `<div class="wiki"><aside class="card"><input id="busca" type="search" placeholder="Buscar na enciclopédia" aria-label="Buscar">
+      ${indice}</aside><div>${artigo(n)}</div></div>${tabelaPrioridade(temas)}
+      <div class="card row"><button data-acao="md">Exportar em Markdown</button></div>`;
   },
 
   simulado() {
@@ -295,7 +284,7 @@ function desenhar() {
     <option value="novo">+ Novo edital…</option></select></label>`;
   $('#nav').innerHTML = Object.entries(TABS).map(([k, v]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${v}</button>`).join('');
   $('#app').innerHTML = telas[tab]();
-  $('#app').className = tab === 'plano' || tab === 'fila' ? 'larga' : '';
+  $('#app').className = ['plano', 'fila', 'caderno'].includes(tab) ? 'larga' : '';
   relogio();
 }
 
@@ -341,22 +330,77 @@ const tabelaPrioridade = temas => {
       <td>${p.erros}/${p.total} (${pct(p.erro)})</td><td>${p.principal}</td></tr>`).join('')}</table></div>`
       : '<p class="mu">Registre baterias para classificar os temas.</p>'}</div>`;
 };
-const comNota = () => doCaderno().filter(n => n.nota.trim()).sort((a, b) => caminho(a).localeCompare(caminho(b), 'pt'));
-const regras = n => n.nota.split('\n').map(s => s.trim()).filter(Boolean);
-const aspas = s => `"${s.replace(/"/g, '""')}"`;
+// texto simples com "## título", "- item" e **negrito**
+const formatar = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').split('\n')
+  .map(l => l.startsWith('## ') ? `<h3>${l.slice(3)}</h3>` : l.startsWith('- ') ? `<li>${l.slice(2)}</li>` : l ? `<p>${l}</p>` : '').join('');
+const SECOES = { resumo: 'Resumo do tema', nota: 'Regras de ouro', pegadinhas: 'Pegadinhas' };
+const letra = i => 'ABCDE'[i];
+const linksTEC = n => {
+  const codigo = n.nome.split(' ')[0];
+  return [...new Set(tudo.agenda.filter(e => e.edital_id === n.edital_id).flatMap(e => e.descricao.split('\n'))
+    .filter(l => l.startsWith(codigo + ' ') && l.includes('https://')).map(l => l.slice(l.indexOf('https://')).trim()))];
+};
+const artigo = n => {
+  const st = estado(n, tudo.baterias);
+  const qs = n.questoes || [];
+  const etiquetas = [n.edital_id, ...(n.tags || [])].map(id => tudo.editais.find(e => e.id === id)).filter(Boolean)
+    .map(e => `<span class="tipo">${esc(e.nome)}</span>`).join(' ');
+  const topo = `<div class="mu">${esc(caminho(n))}</div><h2 class="big">${esc(n.nome)}</h2>
+    <div class="row">${selo(n)} ${etiquetas}<span class="mu">último acerto ${pct(st.atual)} · próxima revisão ${br(st.proxima)}</span></div>`;
+
+  if (praticando) {
+    const feitas = Object.keys(praticando).length, certas = qs.filter((q, i) => praticando[i] === q.gabarito).length;
+    return `<div class="card">${topo}</div>${qs.map((q, i) => `<div class="card"><p style="white-space:pre-wrap"><b>${i + 1}.</b> ${esc(q.enunciado)}</p>
+      ${q.alternativas.map((a, j) => {
+        const marcou = i in praticando;
+        const cls = !marcou ? '' : j === q.gabarito ? 'certa' : j === praticando[i] ? 'errada' : '';
+        return `<button class="alt ${cls}" data-wiki="resp" data-q="${i}" data-alt="${j}" ${marcou ? 'disabled' : ''}>${letra(j)}) ${esc(a)}</button>`;
+      }).join('')}
+      ${i in praticando ? `<p class="${praticando[i] === q.gabarito ? 'ok' : 'bad'}">${praticando[i] === q.gabarito ? 'Acertou' : 'Errou. Gabarito: ' + letra(q.gabarito)}</p>
+        <p class="mu" style="white-space:pre-wrap">${esc(q.comentario)}</p>` : ''}</div>`).join('')}
+      <div class="card row"><span>${certas} de ${feitas} respondidas (${qs.length} no total)</span>
+      <button class="pri" data-wiki="gravar" ${feitas ? '' : 'disabled'}>Registrar como bateria</button><button data-wiki="sair">Voltar ao artigo</button></div>`;
+  }
+
+  if (editando) return `<form class="card" id="f-artigo">${topo}
+    <p class="mu">Use "## " para subtítulo, "- " para lista e **texto** para negrito.</p>
+    ${Object.entries(SECOES).map(([k, v]) => `<label>${v}<textarea name="${k}" rows="${k === 'resumo' ? 14 : 5}">${esc(n[k])}</textarea></label>`).join('')}
+    <fieldset class="row"><legend class="mu">Editais em que este tema cai</legend>${tudo.editais.map(e => `<label class="row">
+      <input type="checkbox" name="tag" value="${e.id}" ${e.id === n.edital_id || (n.tags || []).includes(e.id) ? 'checked' : ''}
+      ${e.id === n.edital_id ? 'disabled' : ''}> ${esc(e.nome)}</label>`).join('')}</fieldset>
+    <button class="pri">Salvar artigo</button> <button type="button" data-wiki="cancelar">Cancelar</button></form>`;
+
+  const tec = linksTEC(n);
+  return `<article class="card">${topo}
+    <div class="row acoes"><button data-wiki="editar">Editar artigo</button>
+    <button class="pri" data-wiki="praticar" ${qs.length ? '' : 'disabled'}>Refazer questões (${qs.length})</button>
+    ${tec.map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener">Caderno TEC ${tec.length > 1 ? i + 1 : ''}</a>`).join('')}
+    <button data-acao="registrar" data-id="${n.id}">Registrar bateria</button></div>
+    ${Object.entries(SECOES).map(([k, v]) => n[k] ? `<h3 class="secao">${v}</h3>${formatar(n[k])}` : '').join('')
+      || '<p class="mu">Artigo ainda vazio. Clique em "Editar artigo" para escrever.</p>'}</article>
+    <details class="card"><summary>Questões guardadas (${qs.length})</summary>
+    ${qs.map((q, i) => `<div class="node"><b>${esc(q.enunciado.slice(0, 120))}</b><button data-wiki="apagar-q" data-q="${i}" title="Apagar questão">✕</button></div>`).join('')}
+    <form id="f-questao"><label>Enunciado<textarea name="enunciado" required></textarea></label>
+    <label>Alternativas, uma por linha (deixe vazio para Certo/Errado)<textarea name="alternativas"></textarea></label>
+    <div class="grid">${campo('Gabarito (A a E)', 'gabarito', 'maxlength="1" required')}</div>
+    <label>Comentário: por que errei<textarea name="comentario"></textarea></label><button class="pri">Guardar questão</button></form></details>`;
+};
+const comNota = () => doCaderno().filter(n => n.resumo || n.nota || n.pegadinhas || (n.questoes || []).length).sort((a, b) => caminho(a).localeCompare(caminho(b), 'pt'));
 
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   const { tab: t, acao, id, ver, semana: sem, nota } = b.dataset;
-  if (nota) { temaSel = nota; materiaSel = raizDe(tudo.nodes.find(n => n.id === nota)).id; desenhar(); scrollTo(0, 0); }
+  if (nota) { temaSel = nota; editando = false; praticando = null; desenhar(); scrollTo(0, 0); }
   if (ver) { diaSel = ver; desenhar(); }
   if (sem) { semana = diaSel = sem; desenhar(); }
   if (t) { tab = t; desenhar(); }
   if (acao === 'registrar') { alvo = id; tab = 'bateria'; desenhar(); }
   if (acao === 'timer') { fim = Date.now() + 50 * 60000; clearInterval(timer); timer = setInterval(relogio, 1000); relogio(); }
   if (acao === 'apagar' && confirm('Apagar? Se for um nó do edital, os filhos e as baterias também serão apagados.')) { await apagar(b.dataset.t, id); desenhar(); }
-  if (acao === 'md') baixar('caderno-de-erros.md', comNota().map(n => `## ${caminho(n)}\n\n${nomesEditais(n).map(t => '#' + t).join(' ')}\n\n${regras(n).map(r => '- ' + r).join('\n')}\n`).join('\n'), 'text/markdown');
-  if (acao === 'csv') baixar('anki.csv', comNota().flatMap(n => regras(n).map(r => aspas(caminho(n)) + ',' + aspas(r) + ',' + aspas(nomesEditais(n).join(' ')))).join('\n'), 'text/csv');
+  if (acao === 'md') baixar('enciclopedia.md', comNota().map(n => [`# ${caminho(n)}`, nomesEditais(n).map(t => '#' + t).join(' '),
+    ...Object.entries(SECOES).filter(([k]) => n[k]).map(([k, v]) => `## ${v}\n\n${n[k]}`),
+    ...(n.questoes || []).map((q, i) => `### Questão ${i + 1}\n\n${q.enunciado}\n\n${q.alternativas.map((a, j) => `${letra(j)}) ${a}`).join('\n')}\n\nGabarito: ${letra(q.gabarito)}. ${q.comentario}`)
+  ].join('\n\n')).join('\n\n'), 'text/markdown');
   if (acao === 'sair') { await sb.auth.signOut(); location.reload(); }
 });
 document.addEventListener('change', async e => {
@@ -372,10 +416,8 @@ document.addEventListener('change', async e => {
       const nome = prompt('Nome do novo edital (ex.: SEFAZ BA)')?.trim();
       if (nome) atual = (await inserir('editais', { nome })).id;
     } else atual = e.target.value;
-    guardarEscolha(); diaSel = semana = alvo = materiaSel = temaSel = null; desenhar();
+    guardarEscolha(); diaSel = semana = alvo = temaSel = praticando = null; editando = false; desenhar();
   }
-  if (e.target.id === 'sel-materia') { materiaSel = e.target.value; temaSel = null; desenhar(); }
-  if (e.target.id === 'sel-tema') { temaSel = e.target.value; desenhar(); }
 });
 document.addEventListener('submit', async e => {
   e.preventDefault();
@@ -388,9 +430,19 @@ document.addEventListener('submit', async e => {
       return await iniciar();
     }
     if (form.id === 'f-edital') await importar(d.texto);
-    if (form.id === 'f-nota') {
+    if (form.id === 'f-artigo') {
       const tags = [...form.querySelectorAll('[name=tag]:checked:not(:disabled)')].map(c => c.value);
-      await atualizar('nodes', temaSel, { nota: d.nota, tags }); alert('Nota salva.');
+      await atualizar('nodes', temaSel, { resumo: d.resumo, nota: d.nota, pegadinhas: d.pegadinhas, tags });
+      editando = false;
+    }
+    if (form.id === 'f-questao') {
+      let alternativas = d.alternativas.split('\n').map(x => x.replace(/^\s*[A-Ea-e][).]\s*/, '').trim()).filter(Boolean);
+      if (!alternativas.length) alternativas = ['Certo', 'Errado'];
+      const gabarito = 'ABCDE'.indexOf(d.gabarito.trim().toUpperCase() || '-');
+      if (alternativas.length < 2 || alternativas.length > 5) return alert('Informe de 2 a 5 alternativas.');
+      if (gabarito < 0 || gabarito >= alternativas.length) return alert('O gabarito não corresponde a uma alternativa.');
+      const no = tudo.nodes.find(x => x.id === temaSel);
+      await atualizar('nodes', temaSel, { questoes: [...(no.questoes || []), { enunciado: d.enunciado, alternativas, gabarito, comentario: d.comentario }] });
     }
     if (form.id === 'f-bateria') {
       for (const k of ['total', 'acertos', 'chutes', 'minutos', ...Object.keys(TIPOS)]) d[k] = +d[k];
@@ -408,6 +460,39 @@ document.addEventListener('submit', async e => {
     }
     desenhar();
   } finally { botao.disabled = false; }
+});
+
+document.addEventListener('click', async e => {
+  const b = e.target.closest('[data-wiki]'); if (!b) return;
+  const { wiki, q, alt } = b.dataset;
+  const no = tudo.nodes.find(x => x.id === temaSel);
+  if (wiki === 'editar') editando = true;
+  if (wiki === 'cancelar') editando = false;
+  if (wiki === 'praticar') praticando = {};
+  if (wiki === 'sair') praticando = null;
+  if (wiki === 'resp') praticando[q] = +alt;
+  if (wiki === 'apagar-q') {
+    if (!confirm('Apagar esta questão?')) return;
+    await atualizar('nodes', temaSel, { questoes: no.questoes.filter((_, i) => i !== +q) });
+  }
+  if (wiki === 'gravar') {
+    b.disabled = true;
+    const total = Object.keys(praticando).length;
+    const acertos = no.questoes.filter((x, i) => praticando[i] === x.gabarito).length;
+    await inserir('baterias', { node_id: no.id, data: hoje(), total, acertos, chutes: 0, minutos: 0, ...Object.fromEntries(Object.keys(TIPOS).map(k => [k, 0])) });
+    praticando = null;
+  }
+  desenhar();
+});
+document.addEventListener('input', e => {
+  if (e.target.id !== 'busca') return;
+  const termo = e.target.value.trim().toLowerCase();
+  document.querySelectorAll('.wiki details').forEach(d => {
+    if (!d.querySelector('.verbete')) return;
+    let achou = false;
+    d.querySelectorAll('.verbete').forEach(v => { v.hidden = !v.dataset.busca.includes(termo); achou ||= !v.hidden; });
+    d.hidden = !achou; if (termo) d.open = true;
+  });
 });
 
 async function iniciar() {
