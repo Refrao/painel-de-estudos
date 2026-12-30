@@ -186,6 +186,7 @@ const doPlano = d => db.agenda.filter(e => e.data === d && !e.titulo.startsWith(
 const revisoes = () => {
   const revs = {};
   folhas().forEach(({ n, st }) => { if (st.proxima) (revs[st.proxima < hoje() ? hoje() : st.proxima] ||= []).push({ n, st }); });
+  Object.values(revs).forEach(l => l.sort((a, b) => porPrioridade(prioridade(a.n), prioridade(b.n))));
   return revs;
 };
 
@@ -270,13 +271,16 @@ const prioridade = n => {
   const comum = contarMotivos(recentes).sort((a, b) => b[1] - a[1])[0];
   return { nivel, ordem, cor, erro, erros, incertezas, total, peso: n.peso, principal: NOMES[comum?.[0]] || '—' };
 };
+// o mesmo selo e a mesma ordem no ROI, no Plano do dia e na Enciclopédia
+const selo = n => { const p = n && prioridade(n); return p ? `<span class="selo p${p.ordem}" title="Prioridade de revisão: ${p.erros} de ${p.total} entre erros e incertezas">${p.nivel}</span>` : ''; };
+const porPrioridade = (a, b) => (a?.ordem ?? 9) - (b?.ordem ?? 9) || (b ? b.peso * b.erro : 0) - (a ? a.peso * a.erro : 0);
 const tabelaPrioridade = temas => {
   const lista = temas.map(n => ({ n, p: prioridade(n) })).filter(x => x.p)
-    .sort((a, b) => a.p.ordem - b.p.ordem || b.p.peso * b.p.erro - a.p.peso * a.p.erro);
+    .sort((a, b) => porPrioridade(a.p, b.p));
   return `<section class="card"><h2>Prioridade de revisão</h2>
     <p class="mu">Erros + incertezas (chutes conscientes) nas últimas 3 sessões: 30% ou mais = Alta (Crítica se peso 4 ou 5) · 15% a 29% = Média · abaixo de 15% = Baixa.</p>
     ${lista.length ? `<div class="scroll"><table><tr><th>Prioridade</th><th>Tema</th><th>Erros + Incertezas</th><th>Erro mais comum</th></tr>${lista.map(({ n, p }) =>
-      `<tr><td class="${p.cor}">${p.nivel}</td><td><button class="link" data-nota="${n.id}">${esc(caminho(n))}</button></td>
+      `<tr><td class="${p.cor}">${p.nivel}</td><td><button class="link" data-acao="ver-erros" data-id="${n.id}" title="Ver na Enciclopédia">${esc(caminho(n))}</button></td>
       <td>${p.erros - p.incertezas} + ${p.incertezas} = ${p.erros}/${p.total} (${pct(p.erro)})</td><td>${p.principal}</td></tr>`).join('')}</table></div>`
       : '<p class="mu">Registre baterias para classificar os temas.</p>'}</section>`;
 };
@@ -485,7 +489,7 @@ const artigo = n => {
     <div class="titulo-tela"><h1>${esc(nome)}</h1><div class="row">
       <button data-acao="registrar" data-id="${n.id}">Registrar bateria</button>
       <button class="pri" data-wiki="praticar" ${qs.length ? '' : 'disabled'}>Refazer questões (${qs.length})</button></div></div>
-    <div class="row etiquetas">${etiquetas}<span>Último acerto: ${pct(st.atual)}</span><span>Próxima revisão: ${br(prox)}</span></div>`;
+    <div class="row etiquetas">${etiquetas}<span>Último acerto: ${pct(st.atual)}</span><span>Próxima revisão: ${br(prox)}</span>${selo(n)}</div>`;
 
   if (praticando) {
     const feitas = Object.values(praticando).filter(p => p.ok != null);
@@ -544,11 +548,11 @@ const telas = {
     }).join('');
     const doDia = resumo(dia);
     const linhaRev = ({ n, st }) => `<div class="tarefa"><span class="caixa"></span><span class="faixa ${st.proxima < hoje() ? 'atrasada' : 'revisao'}"></span>
-      <div class="corpo-tarefa"><div class="t">${esc(partesNome(n).titulo)}</div><div class="mu">${esc(raizDe(n).nome)} · ${st.proxima < hoje() ? 'revisão atrasada desde ' + br(st.proxima) : 'revisão'} · último acerto ${pct(st.atual)}</div></div>
+      <div class="corpo-tarefa"><div class="t">${esc(partesNome(n).titulo)} ${selo(n)}</div><div class="mu">${esc(raizDe(n).nome)} · ${st.proxima < hoje() ? 'revisão atrasada desde ' + br(st.proxima) : 'revisão'} · último acerto ${pct(st.atual)}</div></div>
       <button data-acao="ver-erros" data-id="${n.id}">Ver erros</button>
       <button data-acao="registrar" data-id="${n.id}">Registrar ${esc(partesNome(n).codigo)}</button></div>`;
     const linha = t => `<div class="tarefa ${t.feito ? 'feita' : ''}"><input type="checkbox" class="caixa" data-feito="${t.ev.id}" data-chave="${esc(t.chave)}" ${t.feito ? 'checked' : ''} ${t.bateria ? 'disabled title="Feito: há bateria registrada"' : ''} aria-label="Feito: ${esc(t.titulo)}">
-      <span class="faixa"></span><div class="corpo-tarefa"><div class="t">${esc(t.titulo)}</div><div class="mu">${esc(t.area)}${t.bateria ? ' · feito pela bateria' : ''}</div>${t.nota ? `<div class="mu nota-tarefa">${links(t.nota)}</div>` : ''}</div>
+      <span class="faixa"></span><div class="corpo-tarefa"><div class="t">${esc(t.titulo)} ${selo(t.no)}</div><div class="mu">${esc(t.area)}${t.bateria ? ' · feito pela bateria' : ''}</div>${t.nota ? `<div class="mu nota-tarefa">${links(t.nota)}</div>` : ''}</div>
       ${t.link ? `<a href="${esc(t.link)}" target="_blank" rel="noopener">Abrir ↗</a>` : ''}
       ${t.no ? `<button data-acao="registrar" data-id="${t.no.id}">Registrar ${esc(t.codigo)}</button>` : ''}</div>`;
     return `<div class="titulo-tela"><h1>Plano do dia</h1><div class="row">
@@ -687,7 +691,7 @@ const telas = {
       ${[0, .25, .5, .75, 1].map(v => `<text x="${X(v)}" y="348" text-anchor="middle">${v * 100}%</text>`).join('')}
       ${[1, 2, 3, 4, 5].map(p => `<text x="35" y="${Y(p) + 4}">${p}</text>`).join('')}
       <text x="315" y="366" text-anchor="middle">% de acerto</text><text x="8" y="18">peso</text>${bolas}</svg>
-      <ol>${pts.map(({ n, st }) => `<li>${esc(caminho(n))} <span class="mu">peso ${n.peso} · ${pct(st.recente)}</span></li>`).join('')}</ol></section>
+      <ol>${pts.map(({ n, st }) => `<li><button class="link" data-acao="ver-erros" data-id="${n.id}" title="Ver na Enciclopédia">${esc(caminho(n))}</button> <span class="mu">peso ${n.peso} · ${pct(st.recente)}</span></li>`).join('')}</ol></section>
       ${tabelaPrioridade(db.nodes.filter(n => !db.nodes.some(f => f.parent_id === n.id)))}
       <section class="card"><h2>Motivos de erro (questões cadastradas)</h2><div>${erros}</div></section>`;
   },
@@ -704,7 +708,7 @@ const telas = {
       ${temas.filter(t => raizDe(t).nome === m).map(t => {
         const c = (t.questoes || []).length, tem = c || t.resumo || t.nota || t.pegadinhas;
         return `<button class="verbete ${t === n && !grupoSel ? 'on' : ''} ${tem ? 'tem' : ''}" data-nota="${t.id}"
-        data-busca="${esc(semAcento([caminho(t), ...(t.questoes || []).flatMap(q => [textoRico(artigoDe(q.assunto)?.texto), q.ref, q.assunto && legivel(q.assunto), textoRico(q.comentario), textoRico(q.erro)])].join(' ')))}"><span>${esc(nomeTema(t))}</span><span>${c || ''}</span></button>`;
+        data-busca="${esc(semAcento([caminho(t), ...(t.questoes || []).flatMap(q => [textoRico(artigoDe(q.assunto)?.texto), q.ref, q.assunto && legivel(q.assunto), textoRico(q.comentario), textoRico(q.erro)])].join(' ')))}"><span>${esc(nomeTema(t))} ${selo(t)}</span><span>${c || ''}</span></button>`;
       }).join('')}</details>`).join('');
     return `<div class="wiki"><div class="principal">${artigoTag ? paginaArtigo(artigoTag) : grupoSel ? materia(grupoSel, temas) : artigo(n)}</div>
       <aside aria-label="Filtros e tópicos"><input id="busca" type="search" placeholder="Buscar na enciclopédia" aria-label="Buscar na enciclopédia">

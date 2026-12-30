@@ -220,3 +220,5 @@ input,textarea,select{color:var(--tx)}
 .indice summary .conta{float:right;margin-left:8px;font-weight:700}
 .total-questoes{display:flex;justify-content:space-between;gap:8px;padding:10px 12px;border-bottom:1px solid var(--ln2)}
 .topicos tr.sit3 td:first-child{border-left-color:var(--ok)}.sit3 .situacao{color:var(--ok)}
+.selo{display:inline-block;padding:1px 8px;border-radius:6px;font-size:11px;font-weight:700;vertical-align:middle;background:var(--sel2)}
+.selo.p0,.selo.p1{background:#43242a;color:#ffa3aa}.selo.p2{color:#a9c2ff}.selo.p3{background:#203d2c;color:#7fdc9a}
