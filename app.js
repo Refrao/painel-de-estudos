@@ -98,11 +98,41 @@ async function importarAgenda(eventos) {
   tudo.agenda.push(...novos); if (!sb) salvarLocal();
 }
 
+// atividades extras coladas como texto: data | horário | título | código | link (só data e título são obrigatórios)
+const lerAtividades = texto => {
+  const eventos = [], erros = [];
+  texto.split('\n').forEach((linha, i) => {
+    if (!linha.trim()) return;
+    const [quando, ...resto] = linha.split('|').map(x => x.trim());
+    const [, d, m, a] = quando.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?$/) || [];
+    let inicio = '', codigo = '', link = ''; const titulo = [];
+    for (const p of resto.filter(Boolean)) {
+      const h = p.match(/^([01]?\d|2[0-3])[:h]([0-5]\d)$/);
+      if (h && !inicio) inicio = `${h[1].padStart(2, '0')}:${h[2]}`;
+      else if (/^[A-Z]\d{2}$/i.test(p) && !codigo) codigo = p.toUpperCase();
+      else if (/^https?:\/\/\S+$/i.test(p) && !link) link = p;
+      else titulo.push(p);
+    }
+    // sem ano: usa o que deixa a data mais perto de hoje (02/01 digitado em dezembro é do ano seguinte)
+    const data = d && (a ? [+a] : [-1, 0, 1].map(x => +hoje().slice(0, 4) + x))
+      .map(ano => `${ano}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`)
+      .filter(x => !isNaN(Date.parse(x)) && new Date(x).toISOString().startsWith(x))
+      .sort((x, y) => Math.abs(Date.parse(x) - Date.parse(hoje())) - Math.abs(Date.parse(y) - Date.parse(hoje())))[0];
+    if (!data || !titulo.length) return erros.push(`Linha ${i + 1}: ${!data ? 'data inválida (use dia/mês)' : 'falta o título'}`);
+    eventos.push({ data, inicio, titulo: titulo.join(' | '), descricao: [codigo, link].filter(Boolean).join(' ') });
+  });
+  return { eventos, erros };
+};
+const formExtras = () => `<details class="card"><summary>Importar atividades extras</summary>
+  <form id="f-extras"><label>Uma atividade por linha: data | horário | título | código do tema | link. Só data e título são obrigatórios.
+  <textarea name="linhas" rows="6" required placeholder="30/12 | 14:00 | Questões de estatística | S01&#10;30/12 | Ler a lei seca"></textarea></label>
+  <button class="pri">Importar</button></form></details>`;
+
 const telas = {
   plano() {
     const importador = `<div class="card"><label>Importar agenda (arquivo .json)<input type="file" id="arq-agenda" accept=".json"></label></div>`;
     const datas = [...new Set(db.agenda.map(e => e.data))].sort();
-    if (!datas.length) return importador;
+    if (!datas.length) return formExtras() + importador;
     // Revisões pelo desempenho (logic.js). Vencidas aparecem em "hoje".
     const revs = {};
     folhas().forEach(({ n, st }) => { if (st.proxima) (revs[st.proxima < hoje() ? hoje() : st.proxima] ||= []).push({ n, st }); });
@@ -132,6 +162,7 @@ const telas = {
       <button data-semana="${hoje()}">Hoje</button><button data-semana="${datas.find(d => d >= hoje()) || datas.at(-1)}">Próximo do plano</button>
       <button data-semana="${somaDias(inicio, 7)}">semana →</button><input type="date" id="sel-dia" value="${dia}" aria-label="Ir para a data">
       <span class="mu">Azul = estudo · verde = revisão · vermelho = atrasada</span></div>
+      ${formExtras()}
       <div class="scroll"><div class="agenda">${colunas}</div></div>
       <h2>${br(dia)}</h2>
       ${eventos.length || revs[dia] ? '' : '<div class="card">Nada planejado nesta data.</div>'}
@@ -513,6 +544,15 @@ document.addEventListener('submit', async e => {
       return await iniciar();
     }
     if (form.id === 'f-edital') await importar(d.texto);
+    if (form.id === 'f-extras') {
+      const { eventos, erros } = lerAtividades(d.linhas);
+      if (erros.length) return alert('Nada foi importado.\n' + erros.join('\n'));
+      if (!eventos.length) return alert('Escreva ao menos uma atividade.');
+      const antes = tudo.agenda.length;
+      await importarAgenda(eventos);
+      semana = diaSel = eventos[0].data;
+      alert(`${tudo.agenda.length - antes} atividade(s) importada(s).`);
+    }
     if (form.id === 'f-artigo') {
       const html = limpar($('#editor').innerHTML);
       const vazio = !texto(html) && !html.includes('<img');
