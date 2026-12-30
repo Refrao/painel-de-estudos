@@ -2,10 +2,10 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const pct = v => v == null ? '—' : Math.round(v * 100) + '%';
 const br = d => d ? d.split('-').reverse().join('/') : '—';
-const TABS = { fila: 'O que estudar', edital: 'Edital', bateria: 'Baterias', roi: 'ROI', caderno: 'Caderno de erros', simulado: 'Simulados' };
+const TABS = { plano: 'Plano do dia', fila: 'O que estudar', edital: 'Edital', bateria: 'Baterias', roi: 'ROI', caderno: 'Caderno de erros', simulado: 'Simulados' };
 const TIPOS = { teoria: '#teoria', pegadinha: '#pegadinha', desatencao: '#desatenção', lei_seca: '#lei_seca' };
-let db = { nodes: [], baterias: [], simulados: [] };
-let tab = 'fila', alvo = null, timer = null, fim = 0;
+let db = { nodes: [], baterias: [], simulados: [], agenda: [] };
+let diaSel = null, tab = 'plano', alvo = null, timer = null, fim = 0;
 const sb = CONFIG.url && CONFIG.key ? supabase.createClient(CONFIG.url, CONFIG.key) : null;
 
 /* ---------- armazenamento ---------- */
@@ -73,7 +73,41 @@ const campo = (rotulo, nome, extra = 'type="number" min="0" value="0"') =>
   `<label>${rotulo}<input name="${nome}" ${extra}></label>`;
 const vazio = '<div class="card">Cadastre primeiro o seu edital na aba <b>Edital</b>.</div>';
 
+const links = t => esc(t).replace(/https:\/\/[^\s<]+/g, u => `<a href="${u}" target="_blank" rel="noopener">abrir</a>`);
+
+async function importarAgenda(eventos) {
+  const chave = e => `${e.data}|${e.inicio || ''}|${e.titulo}`;
+  const ja = new Set(db.agenda.map(chave));
+  const novos = eventos.filter(e => !ja.has(chave(e))).map(e => ({
+    id: crypto.randomUUID(), data: e.data, inicio: e.inicio || '', titulo: e.titulo, descricao: e.descricao || '', feito: false
+  }));
+  if (sb && novos.length) checar(await sb.from('agenda').insert(novos));
+  db.agenda.push(...novos); if (!sb) salvarLocal();
+}
+
 const telas = {
+  plano() {
+    const importador = `<div class="card"><label>Importar agenda (arquivo .json)<input type="file" id="arq-agenda" accept=".json"></label></div>`;
+    const datas = [...new Set(db.agenda.map(e => e.data))].sort();
+    if (!datas.length) return importador;
+    const dia = diaSel || datas.find(d => d >= hoje()) || datas.at(-1);
+    diaSel = dia;
+    const i = datas.indexOf(dia);
+    const eventos = db.agenda.filter(e => e.data === dia).sort((a, b) => a.inicio.localeCompare(b.inicio) || a.titulo.localeCompare(b.titulo));
+    return `<div class="card row"><button data-dia="${datas[i - 1] || ''}" ${i > 0 ? '' : 'disabled'}>← anterior</button>
+      <input type="date" id="sel-dia" value="${dia}"><button data-dia="${datas[i + 1] || ''}" ${i < datas.length - 1 ? '' : 'disabled'}>próximo →</button>
+      <span class="mu">${dia === hoje() ? 'hoje' : dia > hoje() ? 'próximo dia do plano: ' + br(dia) : br(dia)}</span></div>
+      ${eventos.length ? '' : '<div class="card">Nada planejado nesta data.</div>'}
+      ${eventos.map(e => {
+        const codigos = [...new Set(e.descricao.match(/\b[PIRLBGESAMQD]\d{2}\b/g) || [])];
+        const botoes = codigos.map(c => db.nodes.find(n => n.nome.startsWith(c + ' '))).filter(Boolean)
+          .map(n => `<button data-acao="registrar" data-id="${n.id}">Registrar ${esc(n.nome.split(' ')[0])}</button>`).join('');
+        return `<div class="card"><h2>${e.inicio ? esc(e.inicio) + ' · ' : ''}${esc(e.titulo)}</h2>
+          <p style="white-space:pre-wrap;overflow-wrap:anywhere">${links(e.descricao)}</p>
+          <div class="row">${botoes}<label class="row"><input type="checkbox" data-feito="${e.id}" ${e.feito ? 'checked' : ''}> Feito</label></div></div>`;
+      }).join('')}`;
+  },
+
   fila() {
     const f = ordenarFila(folhas());
     if (!f.length) return vazio;
@@ -209,7 +243,8 @@ const aspas = s => `"${s.replace(/"/g, '""')}"`;
 
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
-  const { tab: t, acao, id } = b.dataset;
+  const { tab: t, acao, id, dia } = b.dataset;
+  if (dia) { diaSel = dia; desenhar(); }
   if (t) { tab = t; desenhar(); }
   if (acao === 'registrar') { alvo = id; tab = 'bateria'; desenhar(); }
   if (acao === 'timer') { fim = Date.now() + 50 * 60000; clearInterval(timer); timer = setInterval(relogio, 1000); relogio(); }
@@ -220,6 +255,12 @@ document.addEventListener('click', async e => {
 });
 document.addEventListener('change', async e => {
   if (e.target.dataset.peso) { await atualizar('nodes', e.target.dataset.peso, { peso: +e.target.value }); desenhar(); }
+  if (e.target.dataset.feito) await atualizar('agenda', e.target.dataset.feito, { feito: e.target.checked });
+  if (e.target.id === 'sel-dia' && e.target.value) { diaSel = e.target.value; desenhar(); }
+  if (e.target.id === 'arq-agenda') {
+    try { await importarAgenda(JSON.parse(await e.target.files[0].text())); desenhar(); }
+    catch (err) { alert('Não foi possível importar: ' + err.message); }
+  }
   if (e.target.id === 'sel-nota') { alvo = e.target.value; desenhar(); }
 });
 document.addEventListener('submit', async e => {
