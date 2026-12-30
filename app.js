@@ -194,7 +194,6 @@ const revisoes = () => {
 const NOMES = { '#desconhecimento': 'Desconhecimento', '#esquecimento': 'Esquecimento', '#teoria': 'Teoria', '#pegadinha': 'Pegadinha', '#desatenção': 'Desatenção', '#lei_seca': 'Lei seca', '#chute_consciente': 'Chute consciente' };
 const CORES = { '#desconhecimento': 'vermelho', '#esquecimento': 'azul', '#teoria': 'roxo', '#pegadinha': 'laranja', '#desatenção': 'ciano', '#lei_seca': 'verde', '#chute_consciente': 'amarelo' };
 const nomeAssunto = t => t ? legivel(t).replace(/^./, c => c.toUpperCase()) : 'Sem assunto';
-const pilula = m => `<span class="motivo-tag ${CORES[m] || 'cinza'}">${NOMES[m] || 'Sem motivo'}</span>`;
 const formatoDe = q => !q.alternativas ? '' : q.alternativas.length === 2 ? 'ce' : 'multi';
 const gabaritoDe = q => q.alternativas && q.gabarito != null ? (formatoDe(q) === 'ce' ? q.alternativas[q.gabarito] : letra(q.gabarito)) : '';
 const imagensDe = q => (q.imagens || []).filter(i => /^data:image\/(png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=]+$/.test(i.src))
@@ -411,8 +410,9 @@ const cartaoQuestao = (q, i, n) => {
     <div class="cadernos">${seletorCadernos()}</div>
     <div class="row"><button class="pri">Salvar alterações</button><button type="button" data-wiki="cancelar-q">Cancelar</button></div></form>`;
   return `<article class="questao" data-no="${n.id}">
-    <div class="row">${linkID(q)}${pilula(q.motivo)}${editaisDe(q, n).map(id => `<span class="tag-edital">${esc(tagEdital(id))}</span>`).join('')}${q.vezes > 1 ? `<span class="motivo-tag vermelho">repetida ${q.vezes}x</span>` : ''}
-      ${outros.map(x => `<button type="button" class="tambem" data-nota="${x.n.id}" title="Também está em ${esc(x.n.nome)}">${esc(partesNome(x.n).codigo || x.n.nome)}</button>`).join('')}
+    <div class="row linha-etq">${linkID(q)}<span class="etq etq-motivo" data-m="${esc(q.motivo || '')}">${NOMES[q.motivo] || 'Sem motivo'}</span>${editaisDe(q, n).map(id => tudo.editais.find(e => e.id === id)).filter(Boolean).map(e => `<span class="etq etq-edital">${esc(e.nome.replace(/[#_]+/g, ' ').trim())}</span>`).join('')}
+      ${outros.map(x => `<button type="button" class="etq etq-topico" data-nota="${x.n.id}" title="Também está em ${esc(x.n.nome)}">${esc(partesNome(x.n).codigo || x.n.nome.replace(/[#_]+/g, ' ').trim())}</button>`).join('')}
+      ${q.vezes > 1 ? `<span class="etq etq-motivo" data-m="#desconhecimento">repetida ${q.vezes}x</span>` : ''}
       ${q.datas ? `<span class="mu">${q.datas.map(br).join(', ')}</span>` : ''}<span class="espaco"></span>
       <button class="icone" data-wiki="editar-q" data-q="${i}" title="Editar" aria-label="Editar questão"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
       <button class="icone x" data-wiki="apagar-q" data-q="${i}" title="Excluir" aria-label="Excluir questão">×</button></div>

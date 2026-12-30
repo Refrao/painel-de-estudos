@@ -225,3 +225,15 @@ input,textarea,select{color:var(--tx)}
 .etiquetas .tag-edital{color:var(--fg,inherit)}.etiquetas .tag-edital input{position:absolute;opacity:0;width:0;height:0;margin:0}
 .tag-edital.muda{cursor:pointer}.tag-edital.off{background:none;border:1px dashed var(--sel2);opacity:.6}
 .tag-edital.muda:focus-within{outline:2px solid #7ea2ff}
+.linha-etq{gap:8px}
+.linha-etq .etq{display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;height:26px;min-height:0;margin:0;padding:0 10px;border:1px solid transparent;border-radius:6px;font-size:13px;font-weight:600;line-height:1;white-space:nowrap}
+.etq-motivo{background:#2c3442;color:#c3ccda}
+.etq-motivo[data-m="#desconhecimento"]{background:#43242a;color:#ffa3aa}
+.etq-motivo[data-m="#chute_consciente"]{background:#3d3018;color:#f5c46b}
+.etq-motivo[data-m="#esquecimento"]{background:#23355a;color:#a9c2ff}
+.etq-motivo[data-m="#teoria"]{background:#352a52;color:#c9b3ff}
+.etq-motivo[data-m="#pegadinha"]{background:#47301f;color:#ffb783}
+.etq-motivo[data-m="#desatenção"]{background:#1d3b40;color:#7fd8e0}
+.etq-motivo[data-m="#lei_seca"]{background:#203d2c;color:#7fdc9a}
+.etq-edital{background:#2b3a5c;color:#e8ecf3}
+.linha-etq .etq-topico{background:none;border-color:#3a4456;color:#bcd0ff}
