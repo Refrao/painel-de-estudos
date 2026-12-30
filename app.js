@@ -229,7 +229,7 @@ const formErro = () => `<section class="card"><h2>Cadastrar erro ou chute consci
 // é comum a todos os editais: ignora o seletor do topo e tem o próprio filtro
 let filtroWiki = '';
 let editQ = null, anotando = null;
-let abaWiki = 'artigo'; // artigo | erros
+let abaWiki = 'erros'; // erros (padrão) | artigo
 let grupoSel = null; // matéria aberta com todas as suas questões
 const fq = { assunto: '', motivo: '', formato: '' };
 const fechados = new Set(); // grupos de assunto recolhidos
@@ -473,7 +473,7 @@ const artigo = n => {
       <button class="pri" data-wiki="gravar" ${feitas.length ? '' : 'disabled'}>Registrar como bateria</button><button data-wiki="sair">Voltar</button></div>`;
   }
 
-  const sub = `<div class="subabas">${[['artigo', 'Artigo'], ['erros', `Resumo dos erros (${qs.length})`]].map(([k, v]) =>
+  const sub = `<div class="subabas">${[['erros', `Resumo dos erros (${qs.length})`], ['artigo', 'Artigo']].map(([k, v]) =>
     `<button data-wiki="aba" data-aba="${k}" class="${abaWiki === k ? 'on' : ''}">${v}</button>`).join('')}</div>`;
 
   if (editando) return `${topo}<form class="card" id="f-artigo">
@@ -763,7 +763,7 @@ function baixar(nome, texto, tipo) {
   a.href = URL.createObjectURL(new Blob([texto], { type: tipo }));
   a.download = nome; a.click(); URL.revokeObjectURL(a.href);
 }
-const irPara = () => { editQ = anotando = null; editando = false; praticando = null; };
+const irPara = () => { abaWiki = 'erros'; editQ = anotando = null; editando = false; praticando = null; };
 
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
