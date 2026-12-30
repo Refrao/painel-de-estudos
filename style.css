@@ -61,3 +61,5 @@ article{line-height:1.65;overflow-wrap:anywhere}.secao{border-bottom:1px solid v
 @media(max-width:760px){.wiki{grid-template-columns:1fr}.wiki aside{position:static;max-height:45vh}}
 .verbete.on{color:var(--tx)}
 article li{margin-left:20px}
+label.tipo{flex-direction:row;align-items:center;gap:6px;margin:0;width:auto}
+label.tipo input{width:auto;margin:0}

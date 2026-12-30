@@ -240,17 +240,18 @@ const telas = {
 
   caderno() {
     const temas = doCaderno().sort((x, y) => caminho(x).localeCompare(caminho(y), 'pt'));
-    if (!temas.length) return vazio;
+    if (!temas.length) return filtroWiki
+      ? `<div class="card">${seletorWiki()}<p class="mu">Nenhum tema marcado com este edital.</p></div>` : vazio;
     const n = temas.find(x => x.id === temaSel) || temas[0];
     temaSel = n.id;
-    const materias = [...new Set(temas.map(raizDe))].sort((x, y) => x.nome.localeCompare(y.nome, 'pt'));
+    const materias = [...new Set(temas.map(t => raizDe(t).nome))].sort((x, y) => x.localeCompare(y, 'pt'));
     const nomeTema = x => caminho(x).split(' > ').slice(1).join(' > ') || x.nome;
     const temConteudo = x => (x.resumo || x.nota || x.pegadinhas || (x.questoes || []).length);
-    const indice = materias.map(m => `<details ${m === raizDe(n) ? 'open' : ''}><summary>${esc(m.nome)}</summary>
-      ${temas.filter(t => raizDe(t) === m).map(t => `<button class="verbete ${t === n ? 'on' : ''}" data-nota="${t.id}"
+    const indice = materias.map(m => `<details ${m === raizDe(n).nome ? 'open' : ''}><summary>${esc(m)}</summary>
+      ${temas.filter(t => raizDe(t).nome === m).map(t => `<button class="verbete ${t === n ? 'on' : ''}" data-nota="${t.id}"
         data-busca="${esc([caminho(t), t.resumo, t.nota, t.pegadinhas].join(' ').toLowerCase())}">${esc(nomeTema(t))}
         ${temConteudo(t) ? '' : '<span class="mu">(vazio)</span>'} ${selo(t)}</button>`).join('')}</details>`).join('');
-    return `<div class="wiki"><aside class="card"><input id="busca" type="search" placeholder="Buscar na enciclopédia" aria-label="Buscar">
+    return `<div class="wiki"><aside class="card">${seletorWiki()}<input id="busca" type="search" placeholder="Buscar na enciclopédia" aria-label="Buscar">
       ${indice}</aside><div>${artigo(n)}</div></div>${tabelaPrioridade(temas)}
       <div class="card row"><button data-acao="md">Exportar em Markdown</button></div>`;
   },
@@ -285,6 +286,7 @@ function desenhar() {
   $('#nav').innerHTML = Object.entries(TABS).map(([k, v]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${v}</button>`).join('');
   $('#app').innerHTML = telas[tab]();
   $('#app').className = ['plano', 'fila', 'caderno'].includes(tab) ? 'larga' : '';
+  $('#edital').hidden = tab === 'caderno';
   relogio();
 }
 
@@ -300,8 +302,12 @@ function baixar(nome, texto, tipo) {
   a.href = URL.createObjectURL(new Blob([texto], { type: tipo }));
   a.download = nome; a.click(); URL.revokeObjectURL(a.href);
 }
-// temas do edital atual: os próprios e os marcados com a etiqueta dele
-const doCaderno = () => tudo.nodes.filter(n => (n.edital_id === atual || (n.tags || []).includes(atual)) && !tudo.nodes.some(f => f.parent_id === n.id));
+// a enciclopédia é comum a todos os editais: ignora o seletor do topo e tem o próprio filtro por etiqueta
+let filtroWiki = '';
+const doCaderno = () => tudo.nodes.filter(n => (!filtroWiki || n.edital_id === filtroWiki || (n.tags || []).includes(filtroWiki))
+  && !tudo.nodes.some(f => f.parent_id === n.id));
+const seletorWiki = () => `<label>Filtrar por edital<select id="filtro-wiki"><option value="">Todos os editais</option>${tudo.editais.map(e =>
+  `<option value="${e.id}" ${e.id === filtroWiki ? 'selected' : ''}>${esc(e.nome)}</option>`).join('')}</select></label>`;
 const raizDe = n => n.parent_id ? raizDe(tudo.nodes.find(x => x.id === n.parent_id)) : n;
 const nomesEditais = n => [n.edital_id, ...(n.tags || [])].map(id => tudo.editais.find(e => e.id === id)?.nome).filter(Boolean)
   .map(s => s.replace(/\s+/g, '_'));
@@ -343,8 +349,8 @@ const linksTEC = n => {
 const artigo = n => {
   const st = estado(n, tudo.baterias);
   const qs = n.questoes || [];
-  const etiquetas = [n.edital_id, ...(n.tags || [])].map(id => tudo.editais.find(e => e.id === id)).filter(Boolean)
-    .map(e => `<span class="tipo">${esc(e.nome)}</span>`).join(' ');
+  const etiquetas = tudo.editais.map(e => `<label class="row tipo"><input type="checkbox" data-tag="${e.id}"
+    ${e.id === n.edital_id || (n.tags || []).includes(e.id) ? 'checked' : ''} ${e.id === n.edital_id ? 'disabled' : ''}> ${esc(e.nome)}</label>`).join(' ');
   const topo = `<div class="mu">${esc(caminho(n))}</div><h2 class="big">${esc(n.nome)}</h2>
     <div class="row">${selo(n)} ${etiquetas}<span class="mu">último acerto ${pct(st.atual)} · próxima revisão ${br(st.proxima)}</span></div>`;
 
@@ -365,9 +371,6 @@ const artigo = n => {
   if (editando) return `<form class="card" id="f-artigo">${topo}
     <p class="mu">Use "## " para subtítulo, "- " para lista e **texto** para negrito.</p>
     ${Object.entries(SECOES).map(([k, v]) => `<label>${v}<textarea name="${k}" rows="${k === 'resumo' ? 14 : 5}">${esc(n[k])}</textarea></label>`).join('')}
-    <fieldset class="row"><legend class="mu">Editais em que este tema cai</legend>${tudo.editais.map(e => `<label class="row">
-      <input type="checkbox" name="tag" value="${e.id}" ${e.id === n.edital_id || (n.tags || []).includes(e.id) ? 'checked' : ''}
-      ${e.id === n.edital_id ? 'disabled' : ''}> ${esc(e.nome)}</label>`).join('')}</fieldset>
     <button class="pri">Salvar artigo</button> <button type="button" data-wiki="cancelar">Cancelar</button></form>`;
 
   const tec = linksTEC(n);
@@ -394,7 +397,11 @@ document.addEventListener('click', async e => {
   if (ver) { diaSel = ver; desenhar(); }
   if (sem) { semana = diaSel = sem; desenhar(); }
   if (t) { tab = t; desenhar(); }
-  if (acao === 'registrar') { alvo = id; tab = 'bateria'; desenhar(); }
+  if (acao === 'registrar') {
+    const no = tudo.nodes.find(x => x.id === id); // pela enciclopédia o tema pode ser de outro edital
+    if (no && no.edital_id !== atual) { atual = no.edital_id; guardarEscolha(); }
+    alvo = id; tab = 'bateria'; desenhar();
+  }
   if (acao === 'timer') { fim = Date.now() + 50 * 60000; clearInterval(timer); timer = setInterval(relogio, 1000); relogio(); }
   if (acao === 'apagar' && confirm('Apagar? Se for um nó do edital, os filhos e as baterias também serão apagados.')) { await apagar(b.dataset.t, id); desenhar(); }
   if (acao === 'md') baixar('enciclopedia.md', comNota().map(n => [`# ${caminho(n)}`, nomesEditais(n).map(t => '#' + t).join(' '),
@@ -405,6 +412,12 @@ document.addEventListener('click', async e => {
 });
 document.addEventListener('change', async e => {
   if (e.target.dataset.peso) { await atualizar('nodes', e.target.dataset.peso, { peso: +e.target.value }); desenhar(); }
+  if (e.target.id === 'filtro-wiki') { filtroWiki = e.target.value; temaSel = null; editando = false; praticando = null; desenhar(); }
+  if (e.target.dataset.tag) {
+    const tags = tudo.nodes.find(x => x.id === temaSel).tags || [], id = e.target.dataset.tag;
+    await atualizar('nodes', temaSel, { tags: e.target.checked ? [...tags, id] : tags.filter(t => t !== id) });
+    desenhar();
+  }
   if (e.target.dataset.feito) { await atualizar('agenda', e.target.dataset.feito, { feito: e.target.checked }); desenhar(); }
   if (e.target.id === 'sel-dia' && e.target.value) { semana = diaSel = e.target.value; desenhar(); }
   if (e.target.id === 'arq-agenda') {
@@ -431,8 +444,7 @@ document.addEventListener('submit', async e => {
     }
     if (form.id === 'f-edital') await importar(d.texto);
     if (form.id === 'f-artigo') {
-      const tags = [...form.querySelectorAll('[name=tag]:checked:not(:disabled)')].map(c => c.value);
-      await atualizar('nodes', temaSel, { resumo: d.resumo, nota: d.nota, pegadinhas: d.pegadinhas, tags });
+      await atualizar('nodes', temaSel, { resumo: d.resumo, nota: d.nota, pegadinhas: d.pegadinhas });
       editando = false;
     }
     if (form.id === 'f-questao') {
