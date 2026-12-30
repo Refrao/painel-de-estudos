@@ -568,17 +568,19 @@ const telas = {
     const agenda = db.agenda.filter(e => !e.titulo.startsWith('Revisão')).sort((x, y) => x.data.localeCompare(y.data));
     const quando = n => { const c = n.nome.split(' ')[0]; return agenda.find(e => e.descricao.includes(c + ' '))?.data || '9999'; };
     const hojeNos = doPlano(hoje()).map(t => t.no?.id);
-    // data planejada: a próxima atividade ainda não feita na agenda; se não houver, a última em que o tópico apareceu
+    // planejado: a atividade do tópico que vale agora. Concluído = a última até hoje está feita e a revisão não venceu
     const planejadas = agenda.flatMap(atividades);
-    const planejado = n => {
-      const t = planejadas.filter(x => x.no?.id === n.id);
-      return (t.find(x => x.ev.data >= hoje() && !x.feito) || t.at(-1))?.ev.data || null;
+    const plano = x => {
+      const t = planejadas.filter(a => a.no?.id === x.n.id), ult = t.filter(a => a.ev.data <= hoje()).at(-1);
+      const concluido = !!ult?.feito && !(x.st.proxima && x.st.proxima <= hoje());
+      const a = concluido ? ult : t.find(a => a.ev.data >= hoje() && !a.feito) || t.filter(a => !a.feito).at(-1) || t.at(-1);
+      return { concluido, data: a?.ev.data || null, link: a?.link || linksTEC(x.n)[0] || '' };
     };
-    const sit = x => x.st.proxima && x.st.proxima < hoje() ? 0 : x.st.proxima === hoje() || hojeNos.includes(x.n.id) ? 1 : 2;
-    const f = ordenarFila(folhas().map(x => ({ ...x, q: quando(x.n) })).sort((x, y) => x.q.localeCompare(y.q) || caminho(x.n).localeCompare(caminho(y.n), 'pt')))
-      .sort((a, b) => sit(a) - sit(b));
+    const sit = x => x.p.concluido ? 3 : x.st.proxima && x.st.proxima < hoje() ? 0 : x.st.proxima === hoje() || hojeNos.includes(x.n.id) ? 1 : 2;
+    const f = ordenarFila(folhas().map(x => ({ ...x, q: quando(x.n), p: plano(x) })).sort((x, y) => x.q.localeCompare(y.q) || caminho(x.n).localeCompare(caminho(y.n), 'pt')))
+      .sort((a, b) => (a.p.data || '9999').localeCompare(b.p.data || '9999'));
     if (!f.length) return '<h1>O que estudar</h1>' + vazio;
-    const sel = f.find(x => x.n.id === escolhido) || f[0];
+    const sel = f.find(x => x.n.id === escolhido && !x.p.concluido) || f.find(x => !x.p.concluido) || f[0];
     escolhido = sel.n.id;
     const disciplinas = [...new Set(f.map(x => raizDe(x.n).nome))].sort((a, b) => a.localeCompare(b, 'pt'));
     if (!disciplinas.includes(disciplina)) disciplina = '';
@@ -586,12 +588,12 @@ const telas = {
       const { n, st } = x, { codigo, titulo } = partesNome(n), s = sit(x);
       const min = db.baterias.filter(b => b.node_id === n.id).reduce((t, b) => t + b.minutos, 0);
       return `<tr class="sit${s}" data-busca="${esc(semAcento(codigo + ' ' + titulo))}" data-disc="${esc(raizDe(n).nome)}">
-        <td class="situacao">${['Atrasada', 'Para hoje', ''][s]}</td><td>${esc(codigo)}</td>
+        <td class="situacao">${['Atrasada', 'Para hoje', '', 'Concluído'][s]}</td><td>${esc(codigo)}</td>
         <td class="titulo"><button class="link" data-acao="registrar" data-id="${n.id}" title="Registrar bateria">${esc(titulo)}</button></td>
-        <td>${esc(raizDe(n).nome)}</td><td>${br(planejado(n))}</td><td class="estrelas" aria-label="${n.peso} de 5">${'★'.repeat(n.peso)}<span>${'☆'.repeat(5 - n.peso)}</span></td>
+        <td>${esc(raizDe(n).nome)}</td><td>${br(x.p.data)}</td><td class="estrelas" aria-label="${n.peso} de 5">${'★'.repeat(n.peso)}<span>${'☆'.repeat(5 - n.peso)}</span></td>
         <td>${String(min / 60 | 0).padStart(2, '0')}h ${String(min % 60).padStart(2, '0')}m</td>
         <td>${st.ultima ? pct(st.recente) : 'Sem dados'}</td>
-        <td><button data-escolher="${n.id}">${n.id === escolhido ? 'Escolhido' : 'Escolher'}</button></td></tr>`;
+        <td>${x.p.link ? `<a class="abrir-caderno" href="${esc(x.p.link)}" target="_blank" rel="noopener" data-bloco="${n.id}">Abrir caderno ↗</a>` : '<span class="mu">—</span>'}</td></tr>`;
     }).join('');
     // reforços: cadernos (temas do edital) que têm questões guardadas
     const boosts = db.nodes.filter(n => (n.questoes || []).length).map(n => ({ n,
@@ -610,7 +612,7 @@ const telas = {
         ${boosts.map(cartao).join('') || '<div class="vazio">Nenhum erro cadastrado ainda.</div>'}`
       : `<div class="row barra-busca"><input id="busca-fila" type="search" placeholder="Buscar por título ou código" aria-label="Buscar tópico" value="${esc(buscaFila)}">
         <select id="disciplina" aria-label="Filtrar por disciplina"><option value="">Todas as disciplinas</option>${disciplinas.map(d => `<option ${d === disciplina ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select></div>
-        <div class="row legenda"><span><i class="vermelho"></i>Atrasada</span><span><i class="azul"></i>Para hoje</span></div>
+        <div class="row legenda"><span><i class="vermelho"></i>Atrasada</span><span><i class="azul"></i>Para hoje</span><span><i class="verde"></i>Concluído</span></div>
         <section class="bloco"><div class="scroll"><table class="topicos"><tr><th>Situação</th><th>Código</th><th>Título</th><th>Disciplina</th><th>Planejado</th><th>Peso</th><th>Tempo</th><th>Desempenho</th><th></th></tr>${linhas}</table></div>
         <div class="rodape mu" id="rodape-fila"></div></section>`}`;
   },
@@ -1016,6 +1018,11 @@ document.addEventListener('click', e => {
   const t = e.target.closest('[data-materia]'); if (!t || grupoSel === t.dataset.materia) return;
   e.preventDefault();
   grupoSel = t.dataset.materia; irPara(); desenhar(); scrollTo(0, 0);
+});
+// abrir o caderno também coloca o tópico no bloco de 50 minutos
+document.addEventListener('click', e => {
+  const a = e.target.closest('[data-bloco]'); if (!a || a.dataset.bloco === escolhido) return;
+  pararRelogio(); restante = 3000; escolhido = a.dataset.bloco; setTimeout(desenhar);
 });
 document.addEventListener('input', e => {
   const el = e.target;

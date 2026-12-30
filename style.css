@@ -163,7 +163,7 @@ label.def textarea,label.errei textarea{font-weight:400}
 .motivo-tag{padding:3px 9px;border-radius:6px;font-size:13px;font-weight:600}
 .tambem{min-height:0;padding:3px 9px;border-color:var(--ac);border-radius:6px;color:#bcd0ff;font-size:13px}
 .rotulo-def{font-size:12px;font-weight:700;color:var(--ok)}
-.definicao{font-size:19px;line-height:1.55;max-width:72ch;white-space:pre-wrap;overflow-wrap:anywhere}
+.definicao{font-size:22px;line-height:1.55;max-width:72ch;white-space:pre-wrap;overflow-wrap:anywhere}
 .texto-q{white-space:pre-wrap;color:var(--tx2)}
 img.anexo{max-width:100%;height:auto;align-self:flex-start;border:1px solid var(--ln2);border-radius:8px}
 .o-erro .rotulo-def{color:var(--bad)}
@@ -219,3 +219,5 @@ input,textarea,select{color:var(--tx)}
 .ver-artigo{flex:none;margin:6px 8px;align-self:center}
 .indice summary .conta{float:right;margin-left:8px;font-weight:700}
 .total-questoes{display:flex;justify-content:space-between;gap:8px;padding:10px 12px;border-bottom:1px solid var(--ln2)}
+.topicos tr.sit3 td:first-child{border-left-color:var(--ok)}.sit3 .situacao{color:var(--ok)}
+.abrir-caderno{white-space:nowrap}
