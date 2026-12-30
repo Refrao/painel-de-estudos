@@ -343,6 +343,7 @@ const botoes = (titulo, nome, opcoes, marcado) => `<fieldset class="row"><legend
   `<label class="row tipo"><input type="radio" name="${nome}" value="${v}" ${v === marcado ? 'checked' : ''}> ${t}</label>`).join('')}</fieldset>`;
 const SECOES = { resumo: 'Resumo do tema', nota: 'Regras de ouro', pegadinhas: 'Pegadinhas' };
 const letra = i => 'ABCDE'[i];
+const rotulo = (a, i) => a === letra(i) ? a : `${letra(i)}) ${esc(a)}`;
 const linksTEC = n => {
   const codigo = n.nome.split(' ')[0];
   return [...new Set(tudo.agenda.filter(e => e.edital_id === n.edital_id).flatMap(e => e.descricao.split('\n'))
@@ -362,7 +363,7 @@ const artigo = n => {
       ${q.alternativas.map((a, j) => {
         const marcou = i in praticando;
         const cls = !marcou ? '' : j === q.gabarito ? 'certa' : j === praticando[i] ? 'errada' : '';
-        return `<button class="alt ${cls}" data-wiki="resp" data-q="${i}" data-alt="${j}" ${marcou ? 'disabled' : ''}>${letra(j)}) ${esc(a)}</button>`;
+        return `<button class="alt ${cls}" data-wiki="resp" data-q="${i}" data-alt="${j}" ${marcou ? 'disabled' : ''}>${rotulo(a, j)}</button>`;
       }).join('')}
       ${i in praticando ? `<p class="${praticando[i] === q.gabarito ? 'ok' : 'bad'}">${praticando[i] === q.gabarito ? 'Acertou' : 'Errou. Gabarito: ' + letra(q.gabarito)}</p>
         <p class="mu" style="white-space:pre-wrap">${q.motivo ? `<b>${esc(q.motivo)}</b> ` : ''}${esc(q.comentario)}</p>` : ''}</div>`).join('')}
@@ -383,13 +384,17 @@ const artigo = n => {
     <button data-acao="registrar" data-id="${n.id}">Registrar bateria</button></div>
     ${Object.entries(SECOES).map(([k, v]) => n[k] ? `<h3 class="secao">${v}</h3>${formatar(n[k])}` : '').join('')
       || '<p class="mu">Artigo ainda vazio. Clique em "Editar artigo" para escrever.</p>'}</article>
-    <details class="card"><summary>Questões guardadas (${qs.length})</summary>
-    ${qs.map((q, i) => `<div class="node"><b>${esc(q.enunciado.slice(0, 120))}</b><button data-wiki="apagar-q" data-q="${i}" title="Apagar questão">✕</button></div>`).join('')}
-    <form id="f-questao"><label>Enunciado<textarea name="enunciado" required></textarea></label>
+    ${qs.length ? `<section class="card"><h2>Questões (${qs.length})</h2>${qs.map((q, i) => `<div class="questao" id="questao-${i}">
+      <div class="row"><b>Questão ${i + 1}</b>${q.motivo ? `<span class="tipo">${esc(q.motivo)}</span>` : ''}
+      <button data-wiki="apagar-q" data-q="${i}" title="Apagar questão">✕</button></div>
+      <p>${esc(q.enunciado)}</p>
+      <p class="ok"><b>Gabarito: ${esc(q.alternativas[q.gabarito])}</b></p>
+      ${q.comentario ? `<p class="mu">${esc(q.comentario)}</p>` : ''}</div>`).join('')}</section>` : ''}
+    <details class="card" ${qs.length ? '' : 'open'}><summary>Adicionar questão</summary>
+    <form id="f-questao"><label>Enunciado (cole a questão inteira, com as alternativas)<textarea rows="8" name="enunciado" required></textarea></label>
     ${botoes('Tipo', 'formato', [['ce', 'Certo/Errado'], ['multi', 'Múltipla escolha']], 'ce')}
     <div class="so-ce">${botoes('Gabarito', 'gabarito_ce', [[0, 'Certo'], [1, 'Errado']])}</div>
-    <div class="so-multi"><label>Alternativas, uma por linha<textarea name="alternativas"></textarea></label>
-    ${botoes('Gabarito', 'gabarito', [...'ABCDE'].map((l, i) => [i, l]))}</div>
+    <div class="so-multi">${botoes('Gabarito', 'gabarito', [...'ABCDE'].map((l, i) => [i, l]))}</div>
     ${botoes('Por que errei', 'motivo', Object.values(TIPOS).map(v => [v, v]))}
     <label>Comentário (opcional)<textarea name="comentario"></textarea></label><button class="pri">Guardar questão</button></form></details>`;
 };
@@ -411,7 +416,7 @@ document.addEventListener('click', async e => {
   if (acao === 'apagar' && confirm('Apagar? Se for um nó do edital, os filhos e as baterias também serão apagados.')) { await apagar(b.dataset.t, id); desenhar(); }
   if (acao === 'md') baixar('enciclopedia.md', comNota().map(n => [`# ${caminho(n)}`, nomesEditais(n).map(t => '#' + t).join(' '),
     ...Object.entries(SECOES).filter(([k]) => n[k]).map(([k, v]) => `## ${v}\n\n${n[k]}`),
-    ...(n.questoes || []).map((q, i) => `### Questão ${i + 1}\n\n${q.enunciado}\n\n${q.alternativas.map((a, j) => `${letra(j)}) ${a}`).join('\n')}\n\nGabarito: ${letra(q.gabarito)}. ${q.motivo ? `(${q.motivo}) ` : ''}${q.comentario}`)
+    ...(n.questoes || []).map((q, i) => `### Questão ${i + 1}\n\n${q.enunciado}\n\n${q.alternativas.map(rotulo).join('\n')}\n\nGabarito: ${letra(q.gabarito)}. ${q.motivo ? `(${q.motivo}) ` : ''}${q.comentario}`)
   ].join('\n\n')).join('\n\n'), 'text/markdown');
   if (acao === 'sair') { await sb.auth.signOut(); location.reload(); }
 });
@@ -454,14 +459,13 @@ document.addEventListener('submit', async e => {
     }
     if (form.id === 'f-questao') {
       const ce = d.formato === 'ce';
-      const alternativas = ce ? ['Certo', 'Errado']
-        : d.alternativas.split('\n').map(x => x.replace(/^\s*[A-Ea-e][).]\s*/, '').trim()).filter(Boolean);
+      const alternativas = ce ? ['Certo', 'Errado'] : [...'ABCDE']; // o texto das alternativas vai no enunciado
       const marcado = ce ? d.gabarito_ce : d.gabarito, gabarito = +marcado;
-      if (alternativas.length < 2 || alternativas.length > 5) return alert('Informe de 2 a 5 alternativas.');
       if (marcado === undefined) return alert('Clique no gabarito.');
-      if (gabarito >= alternativas.length) return alert('O gabarito não corresponde a uma alternativa.');
       const no = tudo.nodes.find(x => x.id === temaSel);
       await atualizar('nodes', temaSel, { questoes: [...(no.questoes || []), { enunciado: d.enunciado, alternativas, gabarito, motivo: d.motivo || '', comentario: d.comentario }] });
+      desenhar();
+      return $('#questao-' + ((no.questoes || []).length - 1))?.scrollIntoView({ block: 'center' });
     }
     if (form.id === 'f-bateria') {
       for (const k of ['total', 'acertos', 'chutes', 'minutos', ...Object.keys(TIPOS)]) d[k] = +d[k];

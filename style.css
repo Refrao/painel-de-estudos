@@ -67,3 +67,6 @@ fieldset.row{border:0;padding:0;margin:10px 0}
 label.tipo{cursor:pointer}
 label.tipo:has(input:checked:not(:disabled)){border-color:var(--ac);background:color-mix(in srgb,var(--ac) 18%,transparent)}
 #f-questao:has([name=formato][value=ce]:checked) .so-multi,#f-questao:has([name=formato][value=multi]:checked) .so-ce{display:none}
+.questao{border-top:1px solid color-mix(in srgb,currentColor 18%,transparent);padding:14px 0}
+.questao p{white-space:pre-wrap;line-height:1.6;margin:8px 0}
+.questao .row button{margin-left:auto}
