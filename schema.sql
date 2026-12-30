@@ -97,3 +97,6 @@ alter table public.nodes add column resumo text not null default '',
 
 -- tipo de erro "desconhecimento"
 alter table public.baterias add column desconhecimento int not null default 0;
+
+-- tipo de erro "esquecimento"
+alter table public.baterias add column esquecimento int not null default 0;
