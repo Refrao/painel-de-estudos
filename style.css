@@ -166,7 +166,7 @@ label.def textarea,label.errei textarea{font-weight:400}
 .definicao{font-size:19px;line-height:1.55;max-width:72ch;white-space:pre-wrap;overflow-wrap:anywhere}
 .texto-q{white-space:pre-wrap;color:var(--tx2)}
 img.anexo{max-width:100%;height:auto;align-self:flex-start;border:1px solid var(--ln2);border-radius:8px}
-.o-erro{font-size:14px;white-space:pre-wrap}.o-erro strong{color:var(--bad)}
+.o-erro .rotulo-def{color:var(--bad)}
 .anotar{align-self:flex-start;min-height:32px;padding:0;border:0;color:var(--bad);font-size:13px}
 #f-erro{display:flex;flex-direction:column;gap:8px;align-items:flex-start}#f-erro label{align-self:stretch}
 article{line-height:1.65;overflow-wrap:anywhere}
@@ -199,12 +199,12 @@ input,textarea,select{color:var(--tx)}
 .rico.errei .caixa-rica{min-height:60px}
 .caixa-rica:focus{outline:2px solid #bcd0ff;outline-offset:2px}
 .caixa-rica:empty::before{content:attr(data-dica);color:var(--mu)}
-.caixa-rica ul,.definicao ul,.o-erro ul{margin:4px 0;padding-left:22px}
+.caixa-rica ul,.definicao ul{margin:4px 0;padding-left:22px}
 .ferramentas button{min-height:34px;min-width:34px;padding:0 10px}
 .ferramentas button.cor{min-width:30px;padding:0;display:inline-flex;align-items:center;justify-content:center}
 .ferramentas .cor i{width:14px;height:14px;border-radius:50%}
 .definicao{white-space:normal}
-.o-erro{white-space:normal}.o-erro>div{display:inline}.o-erro>div>div:first-child{display:inline}
+
 .cadernos{display:flex;flex-direction:column;gap:6px}
 .cadernos .rotulo{font-size:13px;color:var(--tx2)}
 .cadernos select{max-width:100%;background:var(--bg)}

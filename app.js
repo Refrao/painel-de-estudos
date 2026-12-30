@@ -413,7 +413,7 @@ const cartaoQuestao = (q, i, n) => {
       <button class="icone x" data-wiki="apagar-q" data-q="${i}" title="Excluir" aria-label="Excluir questão">×</button></div>
     ${corpoQuestao(q)}
     ${aqui && anotando === i ? `<form id="f-erro" data-q="${i}">${campoRico('erro', 'O que errei', 'errei', q.erro)}<button class="pri">Salvar</button></form>`
-      : q.erro ? `<div class="o-erro"><strong>O que errei:</strong> <div>${rico(q.erro)}</div></div>`
+      : q.erro ? `<div class="o-erro"><div class="rotulo-def">O que errei</div><div class="definicao">${rico(q.erro)}</div></div>`
       : `<button class="anotar" data-wiki="anotar" data-q="${i}">+ Anotar o que errei</button>`}
   </article>`;
 };
