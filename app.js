@@ -192,7 +192,7 @@ const imagensDe = q => (q.imagens || []).filter(i => /^data:image\/(png|jpe?g|gi
   .map(i => `<img class="anexo" src="${i.src}" style="width:${+i.size || 320}px" alt="Imagem da definição">`).join('');
 const corpoQuestao = q => `${q.enunciado ? `<p class="texto-q">${esc(q.enunciado)}</p>` : ''}
   <div class="rotulo-def">Definição certa</div>
-  ${q.comentario ? `<p class="definicao">${esc(q.comentario)}</p>` : `<p class="mu">${gabaritoDe(q) ? 'Gabarito: ' + esc(gabaritoDe(q)) : 'Sem definição ainda. Use o lápis para escrever.'}</p>`}
+  ${q.comentario ? `<div class="definicao">${rico(q.comentario)}</div>` : `<p class="mu">${gabaritoDe(q) ? 'Gabarito: ' + esc(gabaritoDe(q)) : 'Sem definição ainda. Use o lápis para escrever.'}</p>`}
   ${imagensDe(q)}`;
 
 // imagens dos dois formulários (novo erro e edição)
@@ -207,9 +207,9 @@ const camposQuestao = (idForm, q = {}) => `<div class="linha-campos">
   <datalist id="assuntos">${assuntos().map(t => `<option value="${esc(legivel(t))}">`).join('')}</datalist>
   <div class="aviso-repetida" role="status"></div>
   ${q.enunciado ? `<label>Enunciado<textarea name="enunciado" rows="4">${esc(q.enunciado)}</textarea></label>` : ''}
-  <label class="def">Definição certa<textarea name="comentario" rows="4" placeholder="Escreva a definição. Você pode colar gráficos e tabelas aqui (Ctrl+V).">${esc(q.comentario)}</textarea></label>
+  ${campoRico('comentario', 'Definição certa', 'def', q.comentario, 'Escreva a definição. Você pode colar gráficos e tabelas aqui (Ctrl+V).')}
   <div class="anexos"><label class="anexar">+ Anexar imagem<input type="file" accept="image/*" multiple class="arq-q"></label><div class="lista-anexos">${listaImagens(idForm)}</div></div>
-  <label class="errei">O que eu errei (opcional)<textarea name="erro" rows="2" placeholder="Ex.: confundi Lasso com Ridge">${esc(q.erro)}</textarea></label>
+  ${campoRico('erro', 'O que eu errei (opcional)', 'errei', q.erro, 'Ex.: confundi Lasso com Ridge')}
   <fieldset class="motivos"><legend>Motivo da revisão</legend>${MOTIVOS.map(v =>
     `<label class="motivo ${CORES[v]}"><input type="radio" name="motivo" value="${v}" ${v === q.motivo ? 'checked' : ''}><span>${NOMES[v]}</span></label>`).join('')}</fieldset>`;
 const formErro = () => `<section class="card"><h2>Cadastrar erro ou chute consciente</h2><p class="mu">Aparece na Enciclopédia, em "Resumo dos erros".</p>
@@ -270,14 +270,27 @@ const formatar = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').split('\n')
 // artigo: texto livre em HTML. SECOES só serve para converter o que foi escrito no formato antigo.
 const SECOES = { resumo: 'Resumo do tema', nota: 'Regras de ouro', pegadinhas: 'Pegadinhas' };
 const PERMITIDAS = 'P DIV BR B STRONG I EM U S H2 H3 H4 UL OL LI IMG A TABLE TBODY THEAD TR TD TH BLOCKQUOTE PRE CODE SPAN SUB SUP'.split(' ');
+// cores que o editor oferece; qualquer outra (ex.: preto copiado de um site) é descartada
+const PALETA = [['#e8ecf3', 'Cor normal'], ['#f5c46b', 'Amarelo'], ['#7fdc9a', 'Verde'], ['#ffa3aa', 'Vermelho'], ['#93b4ff', 'Azul'], ['#c9b3ff', 'Roxo']];
+const rgb = hex => `rgb(${[1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`;
+const corPermitida = el => {
+  const c = (el.style?.color || el.getAttribute('color') || '').toLowerCase();
+  return PALETA.slice(1).find(([hex]) => c === hex || c === rgb(hex))?.[0];
+};
 // mantém só as tags acima e os endereços seguros (texto colado de sites pode trazer scripts)
 const limpar = html => {
   const doc = new DOMParser().parseFromString(html, 'text/html');
   doc.querySelectorAll('script,style,iframe,object,template,svg,math,noscript').forEach(x => x.remove());
   [...doc.body.querySelectorAll('*')].reverse().forEach(el => {
+    const cor = corPermitida(el);
+    if (cor && (el.tagName === 'FONT' || el.tagName === 'SPAN')) {
+      const span = doc.createElement('span'); span.style.color = cor; span.append(...el.childNodes);
+      return el.replaceWith(span);
+    }
     if (!PERMITIDAS.includes(el.tagName)) return el.replaceWith(...el.childNodes);
     const src = el.getAttribute('src') || '', href = el.getAttribute('href') || '';
     [...el.attributes].forEach(a => el.removeAttribute(a.name));
+    if (cor) el.style.color = cor;
     if (el.tagName === 'IMG') /^(data:image\/(png|jpe?g|gif|webp);|https:)/i.test(src) ? el.setAttribute('src', src) : el.remove();
     if (el.tagName === 'A' && /^https?:/i.test(href)) { el.setAttribute('href', href); el.setAttribute('target', '_blank'); el.setAttribute('rel', 'noopener'); }
   });
@@ -287,6 +300,17 @@ const HTML = '<!--html-->';
 const corpo = n => (n.resumo || '').startsWith(HTML) ? limpar(n.resumo)
   : Object.entries(SECOES).filter(([k]) => n[k]).map(([k, v]) => (k === 'resumo' ? '' : `<h3>${v}</h3>`) + formatar(n[k])).join('');
 const texto = html => new DOMParser().parseFromString(html.replace(/<\/(p|div|h\d|li)>|<br>/g, '$& '), 'text/html').body.textContent.trim();
+// campos com formatação (definição e "o que errei"); o que foi salvo antes é texto puro
+const rico = v => !v ? '' : v.startsWith(HTML) ? limpar(v) : esc(v).replace(/\n/g, '<br>');
+const textoRico = v => !v ? '' : v.startsWith(HTML) ? texto(limpar(v)) : v;
+const mdRico = v => !v ? '' : v.startsWith(HTML) ? paraMd(limpar(v)) : v;
+const valorRico = el => { const h = limpar(el.innerHTML); return texto(h) ? HTML + h : ''; };
+const barra = () => `<div class="row ferramentas">${[['bold', '<b>N</b>', 'Negrito (Ctrl+B)'], ['italic', '<i>I</i>', 'Itálico (Ctrl+I)'], ['insertUnorderedList', '• Lista', 'Lista']]
+  .map(([c, r, t]) => `<button type="button" data-cmd="${c}" title="${t}" aria-label="${t}">${r}</button>`).join('')}
+  ${PALETA.map(([hex, nome]) => `<button type="button" class="cor" data-cmd="foreColor:${hex}" title="${nome}" aria-label="${nome}"><i style="background:${hex}"></i></button>`).join('')}</div>`;
+const campoRico = (nome, rotulo, classe, valor, dica = '') => `<div class="rico ${classe}"><span class="rotulo">${rotulo}</span>${barra()}
+  <div class="caixa-rica" contenteditable="true" role="textbox" aria-multiline="true" aria-label="${rotulo}" data-campo="${nome}" data-dica="${dica}">${rico(valor)}</div></div>`;
+const lerRicos = (form, d) => form.querySelectorAll('[data-campo]').forEach(el => d[el.dataset.campo] = valorRico(el));
 // HTML → Markdown simples, para a exportação
 const paraMd = html => {
   const andar = el => [...el.childNodes].map(c => {
@@ -346,8 +370,8 @@ const cartaoQuestao = (q, i, n) => {
       <button class="icone" data-wiki="editar-q" data-q="${i}" title="Editar" aria-label="Editar questão"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
       <button class="icone x" data-wiki="apagar-q" data-q="${i}" title="Excluir" aria-label="Excluir questão">×</button></div>
     ${corpoQuestao(q)}
-    ${anotando === i ? `<form id="f-erro" data-q="${i}"><label class="errei">O que errei<textarea name="erro" rows="2" required>${esc(q.erro)}</textarea></label><button class="pri">Salvar</button></form>`
-      : q.erro ? `<div class="o-erro"><strong>O que errei:</strong> ${esc(q.erro)}</div>`
+    ${anotando === i ? `<form id="f-erro" data-q="${i}">${campoRico('erro', 'O que errei', 'errei', q.erro)}<button class="pri">Salvar</button></form>`
+      : q.erro ? `<div class="o-erro"><strong>O que errei:</strong> <div>${rico(q.erro)}</div></div>`
       : `<button class="anotar" data-wiki="anotar" data-q="${i}">+ Anotar o que errei</button>`}
   </article>`;
 };
@@ -387,6 +411,7 @@ const artigo = n => {
   if (editando) return `${topo}<form class="card" id="f-artigo">
     <div class="row ferramentas">${[['bold', '<b>N</b>', 'Negrito'], ['italic', '<i>I</i>', 'Itálico'], ['formatBlock:h3', 'Título', 'Título'], ['formatBlock:p', 'Texto', 'Texto normal'], ['insertUnorderedList', '• Lista', 'Lista']]
       .map(([c, r, t]) => `<button type="button" data-cmd="${c}" title="${t}">${r}</button>`).join('')}
+    ${PALETA.map(([hex, nome]) => `<button type="button" class="cor" data-cmd="foreColor:${hex}" title="${nome}" aria-label="${nome}"><i style="background:${hex}"></i></button>`).join('')}
     <label class="botao">Inserir imagem<input type="file" id="arq-imagem" accept="image/*" multiple hidden></label>
     <span class="mu">Também dá para colar (Ctrl+V) ou arrastar imagens.</span></div>
     <div id="editor" class="texto" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Texto do artigo">${corpo(n) || '<p><br></p>'}</div>
@@ -415,7 +440,7 @@ const comNota = () => doCaderno().filter(n => n.resumo || n.nota || n.pegadinhas
 const exportarMd = () => baixar('enciclopedia.md', comNota().map(n => [`# ${caminho(n)}`, nomesEditais(n).map(t => '#' + t).join(' '),
   paraMd(corpo(n)),
   ...(n.questoes || []).map((q, i) => [`### Questão ${i + 1}${q.ref ? ` (ID ${q.ref})` : ''}`, q.assunto, q.enunciado, NOMES[q.motivo],
-    q.comentario && 'Definição certa: ' + q.comentario, gabaritoDe(q) && 'Gabarito: ' + gabaritoDe(q), q.erro && 'O que errei: ' + q.erro,
+    q.comentario && 'Definição certa: ' + mdRico(q.comentario), gabaritoDe(q) && 'Gabarito: ' + gabaritoDe(q), q.erro && 'O que errei: ' + mdRico(q.erro),
     ...(q.imagens || []).map(im => `![imagem](${im.src})`)].filter(Boolean).join('\n\n'))
 ].join('\n\n')).join('\n\n'), 'text/markdown');
 
@@ -603,7 +628,7 @@ const telas = {
       ${temas.filter(t => raizDe(t).nome === m).map(t => {
         const c = (t.questoes || []).length, tem = c || t.resumo || t.nota || t.pegadinhas;
         return `<button class="verbete ${t === n ? 'on' : ''} ${tem ? 'tem' : ''}" data-nota="${t.id}"
-        data-busca="${esc(semAcento([caminho(t), texto(corpo(t)), ...(t.questoes || []).flatMap(q => [q.ref, q.assunto && legivel(q.assunto), q.comentario, q.erro])].join(' ')))}"><span>${esc(nomeTema(t))}</span><span>${c || ''}</span></button>`;
+        data-busca="${esc(semAcento([caminho(t), texto(corpo(t)), ...(t.questoes || []).flatMap(q => [q.ref, q.assunto && legivel(q.assunto), textoRico(q.comentario), textoRico(q.erro)])].join(' ')))}"><span>${esc(nomeTema(t))}</span><span>${c || ''}</span></button>`;
       }).join('')}</details>`).join('');
     return `<div class="wiki"><div class="principal">${artigo(n)}</div>
       <aside aria-label="Filtros e tópicos"><input id="busca" type="search" placeholder="Buscar na enciclopédia" aria-label="Buscar na enciclopédia">
@@ -759,8 +784,8 @@ document.addEventListener('change', async e => {
     if (!idLimpo(el.value) || !achadas?.length) { caixa.innerHTML = ''; return; }
     const { q } = achadas.find(x => x.n.id === form.elements.node_id.value) || achadas[0];
     form.elements.assunto.value = q.assunto ? legivel(q.assunto) : '';
-    form.elements.comentario.value = q.comentario || '';
-    form.elements.erro.value = q.erro || '';
+    form.querySelector('[data-campo=comentario]').innerHTML = rico(q.comentario);
+    form.querySelector('[data-campo=erro]').innerHTML = rico(q.erro);
     imgs['f-questao'] = (q.imagens || []).map(i => ({ ...i }));
     form.querySelector('.lista-anexos').innerHTML = listaImagens('f-questao');
     caixa.innerHTML = `<p>A questão <b>#${esc(idLimpo(el.value))}</b> já está em <b>${esc(achadas.map(x => x.n.nome).join(', '))}</b>. Ao guardar, ela fica no tópico escolhido acima, sem duplicar no mesmo tópico.</p>`;
@@ -769,6 +794,7 @@ document.addEventListener('change', async e => {
 document.addEventListener('submit', async e => {
   e.preventDefault();
   const form = e.target, d = Object.fromEntries(new FormData(form));
+  lerRicos(form, d);
   const botao = form.querySelector('button.pri'); botao.disabled = true;
   try {
     if (form.id === 'f-login') {
@@ -806,6 +832,7 @@ document.addEventListener('submit', async e => {
       await atualizar('nodes', no.id, { questoes: lista });
       // sem redesenhar a tela: não apaga o que estiver preenchido na bateria
       form.reset(); form.elements.node_id.value = no.id;
+      form.querySelectorAll('[data-campo]').forEach(el => el.innerHTML = '');
       imgs['f-questao'] = []; form.querySelector('.lista-anexos').innerHTML = ''; form.querySelector('.aviso-repetida').innerHTML = '';
       $('#assuntos').innerHTML = assuntos().map(t => `<option value="${esc(legivel(t))}">`).join('');
       $('#aviso-erro').innerHTML = `<span class="ok">${antes ? `Questão repetida (${questao.vezes}ª vez), atualizada` : 'Questão guardada'} em ${esc(no.nome)}.</span>
@@ -930,15 +957,20 @@ document.addEventListener('mousedown', e => { if (e.target.closest('[data-cmd]')
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-cmd]'); if (!b) return;
   const [cmd, valor] = b.dataset.cmd.split(':');
-  $('#editor').focus(); document.execCommand(cmd, false, valor);
+  b.closest('.rico, form').querySelector('[contenteditable]').focus(); document.execCommand(cmd, false, valor);
 });
-// imagens coladas na definição
+// colar nos campos formatados: texto limpo; imagem vira anexo da questão
 document.addEventListener('paste', e => {
-  if (e.target.name !== 'comentario' || !e.target.closest('.f-q')) return;
-  const arquivos = [...e.clipboardData.items].filter(i => i.kind === 'file' && i.type.startsWith('image/')).map(i => i.getAsFile());
-  // se veio texto junto (ex.: tabela copiada de uma planilha), o texto entra normalmente
-  if (!arquivos.length || e.clipboardData.getData('text/plain')) return;
-  e.preventDefault(); anexar(e.target.form, arquivos);
+  const caixa = (e.target.closest ? e.target : e.target.parentElement)?.closest('.caixa-rica'); if (!caixa) return;
+  const dados = e.clipboardData, html = dados.getData('text/html'), plano = dados.getData('text/plain');
+  const arquivos = [...dados.items].filter(i => i.kind === 'file' && i.type.startsWith('image/')).map(i => i.getAsFile());
+  e.preventDefault();
+  if (html && texto(limpar(html))) {
+    const semImagens = new DOMParser().parseFromString(limpar(html), 'text/html');
+    semImagens.querySelectorAll('img').forEach(x => x.remove());
+    document.execCommand('insertHTML', false, semImagens.body.innerHTML);
+  } else if (plano) document.execCommand('insertText', false, plano);
+  else if (arquivos.length && caixa.closest('.f-q')) anexar(caixa.closest('form'), arquivos);
 });
 for (const evento of ['paste', 'drop']) document.addEventListener(evento, e => {
   const editor = e.target.closest?.('#editor') || e.target.parentElement?.closest('#editor'); if (!editor) return;

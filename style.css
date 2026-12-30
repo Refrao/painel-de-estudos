@@ -192,3 +192,16 @@ svg{max-width:100%}.card>svg{width:100%;height:auto}svg text{fill:var(--mu);font
 input,textarea,select{color:var(--tx)}
 #edital select{width:auto}
 #edital label{white-space:nowrap}
+.rico{display:flex;flex-direction:column;gap:6px}
+.rico .rotulo{font-size:13px;font-weight:700}
+.rico.def .rotulo{color:var(--ok)}.rico.errei .rotulo{color:var(--bad)}
+.caixa-rica{min-height:84px;padding:10px 12px;background:var(--bg);border:1px solid var(--ln2);border-radius:8px;overflow-wrap:anywhere;line-height:1.55}
+.rico.errei .caixa-rica{min-height:60px}
+.caixa-rica:focus{outline:2px solid #bcd0ff;outline-offset:2px}
+.caixa-rica:empty::before{content:attr(data-dica);color:var(--mu)}
+.caixa-rica ul,.definicao ul,.o-erro ul{margin:4px 0;padding-left:22px}
+.ferramentas button{min-height:34px;min-width:34px;padding:0 10px}
+.ferramentas button.cor{min-width:30px;padding:0;display:inline-flex;align-items:center;justify-content:center}
+.ferramentas .cor i{width:14px;height:14px;border-radius:50%}
+.definicao{white-space:normal}
+.o-erro{white-space:normal}.o-erro>div{display:inline}.o-erro>div>div:first-child{display:inline}
