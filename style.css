@@ -22,3 +22,4 @@ td,th{padding:6px;border-bottom:1px solid var(--ln);text-align:left}
 .big{font-size:22px;font-weight:600}
 svg{width:100%;height:auto}svg text{fill:var(--mu);font-size:12px}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+a{color:var(--ac)}
