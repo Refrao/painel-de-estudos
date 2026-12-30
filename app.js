@@ -254,14 +254,14 @@ const filtrosWiki = () => `<details class="filtros" ${filtroWiki || filtrando() 
   <button type="button" data-wiki="limpar" ${filtroWiki || filtrando() ? '' : 'disabled'}>Limpar filtros</button></details>`;
 const nomesEditais = n => [n.edital_id, ...(n.tags || [])].map(id => tudo.editais.find(e => e.id === id)?.nome).filter(Boolean)
   .map(s => s.replace(/\s+/g, '_'));
-// Prioridade de revisão pelos erros das últimas 3 sessões (chute consciente conta como erro)
+// Prioridade de revisão pelos erros das últimas 3 sessões, como registrados
 const prioridade = n => {
   const bs = tudo.baterias.filter(b => b.node_id === n.id);
   if (!bs.length) return null;
   const datas = [...new Set(bs.map(b => b.data))].sort().slice(-3);
   const ult = bs.filter(b => datas.includes(b.data));
   const total = ult.reduce((s, b) => s + b.total, 0);
-  const erros = ult.reduce((s, b) => s + b.total - b.acertos + b.chutes, 0);
+  const erros = ult.reduce((s, b) => s + b.total - b.acertos, 0);
   const erro = erros / total;
   const [nivel, ordem, cor] = erro >= .3 ? (n.peso >= 4 ? ['Crítica', 0, 'bad'] : ['Alta', 1, 'bad'])
     : erro >= .15 ? ['Média', 2, 'ac'] : ['Baixa', 3, 'ok'];

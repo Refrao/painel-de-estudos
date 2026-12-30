@@ -5,10 +5,10 @@ const hoje = () => new Date().toLocaleDateString('sv-SE');
 const dias = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
 const somaDias = (d, n) => new Date(Date.parse(d) + n * 864e5).toISOString().slice(0, 10);
 
-// chute consciente não conta como domínio
+// aproveitamento = acertos registrados; o chute consciente fica guardado para revisão, sem descontar do número
 const taxa = bs => {
   const t = bs.reduce((s, b) => s + b.total, 0);
-  return t ? bs.reduce((s, b) => s + b.acertos - b.chutes, 0) / t : null;
+  return t ? bs.reduce((s, b) => s + b.acertos, 0) / t : null;
 };
 
 function proximoIntervalo(anterior, p) {
