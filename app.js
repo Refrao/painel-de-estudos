@@ -500,6 +500,12 @@ const telas = {
     const agenda = db.agenda.filter(e => !e.titulo.startsWith('Revisão')).sort((x, y) => x.data.localeCompare(y.data));
     const quando = n => { const c = n.nome.split(' ')[0]; return agenda.find(e => e.descricao.includes(c + ' '))?.data || '9999'; };
     const hojeNos = doPlano(hoje()).map(t => t.no?.id);
+    // data planejada: a próxima atividade ainda não feita na agenda; se não houver, a última em que o tópico apareceu
+    const planejadas = agenda.flatMap(atividades);
+    const planejado = n => {
+      const t = planejadas.filter(x => x.no?.id === n.id);
+      return (t.find(x => x.ev.data >= hoje() && !x.feito) || t.at(-1))?.ev.data || null;
+    };
     const sit = x => x.st.proxima && x.st.proxima < hoje() ? 0 : x.st.proxima === hoje() || hojeNos.includes(x.n.id) ? 1 : 2;
     const f = ordenarFila(folhas().map(x => ({ ...x, q: quando(x.n) })).sort((x, y) => x.q.localeCompare(y.q) || caminho(x.n).localeCompare(caminho(y.n), 'pt')))
       .sort((a, b) => sit(a) - sit(b));
@@ -514,7 +520,7 @@ const telas = {
       return `<tr class="sit${s}" data-busca="${esc(semAcento(codigo + ' ' + titulo))}" data-disc="${esc(raizDe(n).nome)}">
         <td class="situacao">${['Atrasada', 'Para hoje', ''][s]}</td><td>${esc(codigo)}</td>
         <td class="titulo"><button class="link" data-acao="registrar" data-id="${n.id}" title="Registrar bateria">${esc(titulo)}</button></td>
-        <td>${esc(raizDe(n).nome)}</td><td class="estrelas" aria-label="${n.peso} de 5">${'★'.repeat(n.peso)}<span>${'☆'.repeat(5 - n.peso)}</span></td>
+        <td>${esc(raizDe(n).nome)}</td><td>${br(planejado(n))}</td><td class="estrelas" aria-label="${n.peso} de 5">${'★'.repeat(n.peso)}<span>${'☆'.repeat(5 - n.peso)}</span></td>
         <td>${String(min / 60 | 0).padStart(2, '0')}h ${String(min % 60).padStart(2, '0')}m</td>
         <td>${st.ultima ? pct(st.recente) : 'Sem dados'}</td>
         <td><button data-escolher="${n.id}">${n.id === escolhido ? 'Escolhido' : 'Escolher'}</button></td></tr>`;
@@ -537,7 +543,7 @@ const telas = {
       : `<div class="row barra-busca"><input id="busca-fila" type="search" placeholder="Buscar por título ou código" aria-label="Buscar tópico" value="${esc(buscaFila)}">
         <select id="disciplina" aria-label="Filtrar por disciplina"><option value="">Todas as disciplinas</option>${disciplinas.map(d => `<option ${d === disciplina ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select></div>
         <div class="row legenda"><span><i class="vermelho"></i>Atrasada</span><span><i class="azul"></i>Para hoje</span></div>
-        <section class="bloco"><div class="scroll"><table class="topicos"><tr><th>Situação</th><th>Código</th><th>Título</th><th>Disciplina</th><th>Peso</th><th>Tempo</th><th>Desempenho</th><th></th></tr>${linhas}</table></div>
+        <section class="bloco"><div class="scroll"><table class="topicos"><tr><th>Situação</th><th>Código</th><th>Título</th><th>Disciplina</th><th>Planejado</th><th>Peso</th><th>Tempo</th><th>Desempenho</th><th></th></tr>${linhas}</table></div>
         <div class="rodape mu" id="rodape-fila"></div></section>`}`;
   },
 

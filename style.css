@@ -55,7 +55,7 @@ th:first-child,td:first-child{padding-left:20px}
 .card .scroll th:first-child,.card .scroll td:first-child{padding-left:0}
 td.titulo{min-width:220px;width:100%}
 .topicos th{background:var(--topo)}
-.topicos{min-width:980px;white-space:nowrap}
+.topicos{min-width:1080px;white-space:nowrap}
 .topicos td.titulo{white-space:normal;font-weight:600}
 .topicos tr td:first-child{border-left:4px solid transparent;padding-left:16px}
 .topicos tr th:first-child{padding-left:20px}
