@@ -153,7 +153,7 @@ const formExtras = () => `<details class="extras"><summary>Importar atividades e
   <button class="pri">Importar</button></form></details>`;
 
 // questão repetida = mesmo ID já guardado em algum tema
-const repetida = ref => ref && tudo.nodes.flatMap(n => (n.questoes || []).map((q, i) => ({ n, q, i }))).filter(x => x.q.ref === ref);
+const repetida = ref => ref && tudo.nodes.flatMap(n => (n.questoes || []).map((q, i) => ({ n, q, i }))).filter(x => idLimpo(x.q.ref) === idLimpo(ref));
 /* ---------- plano do dia: cada evento da agenda vira uma ou mais atividades ---------- */
 const atividades = e => {
   const nos = db.nodes, achar = c => nos.find(n => n.nome.startsWith(c + ' '));
@@ -163,7 +163,9 @@ const atividades = e => {
   const itens = codigos.length ? codigos : [{ codigo: '', link: url }];
   return itens.map((i, k) => {
     const no = i.codigo && achar(i.codigo);
-    const titulo = i.titulo || (no && itens.length > 1 ? partesNome(no).titulo : e.titulo.replace(/^BCB P3 – /, ''));
+    // "Área – Tópico" vira só o tópico: a área já aparece embaixo
+    const nomeNo = no ? partesNome(no).titulo : '';
+    const titulo = i.titulo || (no && (itens.length > 1 || e.titulo.endsWith(' – ' + nomeNo)) ? nomeNo : e.titulo.replace(/^BCB P3 – /, ''));
     const area = [e.inicio, no ? raizDe(no).nome : ''].filter(Boolean).join(' · ');
     const chave = i.codigo || String(k);
     return { ...i, ev: e, chave, no, titulo, area, nota: codigos.length ? '' : e.descricao, feito: e.feito || (e.feitos || []).includes(chave), todas: itens.length };
@@ -795,7 +797,7 @@ document.addEventListener('submit', async e => {
       if (!assunto) return alert('Escreva o assunto.');
       const no = tudo.nodes.find(x => x.id === d.node_id);
       const ref = idLimpo(d.ref), lista = [...(no.questoes || [])];
-      const pos = ref ? lista.findIndex(q => q.ref === ref) : -1, antes = lista[pos];
+      const pos = ref ? lista.findIndex(q => idLimpo(q.ref) === ref) : -1, antes = lista[pos];
       const questao = { ...antes, assunto, ref, motivo: d.motivo || antes?.motivo || '', comentario: d.comentario || antes?.comentario || '',
         erro: d.erro || antes?.erro || '', imagens: imgs['f-questao'].length ? imgs['f-questao'] : antes?.imagens || [] };
       // data de cada vez que o erro foi cadastrado (questões antigas não têm)
@@ -820,7 +822,7 @@ document.addEventListener('submit', async e => {
       // a mesma questão (mesmo ID) em outros temas recebe o mesmo conteúdo
       const copias = (repetida(antes.ref) || []).filter(x => x.n.id !== no.id).map(x => x.n);
       await atualizar('nodes', no.id, { questoes: no.questoes.map((q, i) => i === pos ? { ...antes, ...comum, motivo: d.motivo || '' } : q) });
-      for (const n of copias) await atualizar('nodes', n.id, { questoes: n.questoes.map(q => q.ref === antes.ref ? { ...q, ...comum } : q) });
+      for (const n of copias) await atualizar('nodes', n.id, { questoes: n.questoes.map(q => antes.ref && idLimpo(q.ref) === idLimpo(antes.ref) ? { ...q, ...comum } : q) });
       editQ = null;
     }
     if (form.id === 'f-erro') {
