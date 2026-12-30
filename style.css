@@ -214,3 +214,6 @@ input,textarea,select{color:var(--tx)}
 .indice summary.on{background:var(--sel2);border-radius:8px}
 .filtros [data-wiki=limpar]{margin:4px 0 12px}
 .tag-edital{display:inline-block;padding:2px 8px;border-radius:6px;background:var(--sel2);font-size:12px}
+.grupo-linha{display:flex;align-items:stretch}
+.grupo-linha .grupo-topo{flex:1;min-width:0}
+.ver-artigo{flex:none;margin:6px 8px;align-self:center}

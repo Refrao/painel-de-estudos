@@ -103,3 +103,16 @@ alter table public.baterias add column esquecimento int not null default 0;
 
 -- Plano do dia: atividades marcadas uma a uma
 alter table public.agenda add column feitos jsonb not null default '[]';
+
+-- Artigos da enciclopédia, um por tag de assunto
+create table if not exists public.artigos (
+  id uuid primary key,
+  user_id uuid not null default auth.uid() references auth.users on delete cascade,
+  tag text not null,
+  texto text not null default '',
+  unique (user_id, tag)
+);
+alter table public.artigos enable row level security;
+grant select, insert, update, delete on public.artigos to authenticated;
+create policy "dono" on public.artigos for all to authenticated
+  using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);

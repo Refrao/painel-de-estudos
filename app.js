@@ -8,7 +8,7 @@ const TIPOS = { desconhecimento: '#desconhecimento', esquecimento: '#esqueciment
 const MOTIVOS = [...Object.values(TIPOS), '#chute_consciente'];
 // quantas vezes cada motivo aparece (questão repetida conta cada vez)
 const contarMotivos = qs => MOTIVOS.map(m => [m, qs.filter(q => q.motivo === m).reduce((s, q) => s + (q.vezes || 1), 0)]).filter(x => x[1]);
-const tudo = { editais: [], nodes: [], baterias: [], simulados: [], agenda: [] };
+const tudo = { editais: [], nodes: [], baterias: [], simulados: [], agenda: [], artigos: [] };
 const COM_EDITAL = ['nodes', 'simulados', 'agenda'];
 let atual = null; // edital selecionado
 try { atual = localStorage.getItem('edital'); } catch {}
@@ -229,7 +229,7 @@ const formErro = () => `<section class="card"><h2>Cadastrar erro ou chute consci
 // é comum a todos os editais: ignora o seletor do topo e tem o próprio filtro
 let filtroWiki = '';
 let editQ = null, anotando = null;
-let abaWiki = 'erros'; // erros (padrão) | artigo
+let artigoTag = null; // tag cujo artigo está aberto; fora isso a tela mostra os erros
 let grupoSel = null; // matéria aberta com todas as suas questões
 const fq = { assunto: '', motivo: '', formato: '' };
 const fechados = new Set(); // grupos de assunto recolhidos
@@ -418,6 +418,24 @@ const cartaoQuestao = (q, i, n) => {
   </article>`;
 };
 
+// o artigo pertence à tag do assunto: é o mesmo em qualquer caderno ou edital
+const artigoDe = tag => tudo.artigos.find(x => x.tag === tag);
+const paginaArtigo = tag => {
+  const html = limpar((artigoDe(tag)?.texto || '').replace(HTML, ''));
+  const topo = `<div class="titulo-tela"><h1>${esc(nomeAssunto(tag))}</h1><button data-wiki="voltar">← Voltar aos erros</button></div>
+    <div class="mu">Artigo do assunto <span class="tag-edital">${esc(tag)}</span></div>`;
+  if (editando) return `${topo}<form class="card" id="f-artigo">
+    <div class="row ferramentas">${[['bold', '<b>N</b>', 'Negrito'], ['italic', '<i>I</i>', 'Itálico'], ['formatBlock:h3', 'Título', 'Título'], ['formatBlock:p', 'Texto', 'Texto normal'], ['insertUnorderedList', '• Lista', 'Lista']]
+      .map(([c, r, t]) => `<button type="button" data-cmd="${c}" title="${t}">${r}</button>`).join('')}
+    ${PALETA.map(([hex, nome]) => `<button type="button" class="cor" data-cmd="foreColor:${hex}" title="${nome}" aria-label="${nome}"><i style="background:${hex}"></i></button>`).join('')}
+    <label class="botao">Inserir imagem<input type="file" id="arq-imagem" accept="image/*" multiple hidden></label>
+    <span class="mu">Também dá para colar (Ctrl+V) ou arrastar imagens.</span></div>
+    <div id="editor" class="texto" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Texto do artigo">${html || '<p><br></p>'}</div>
+    <div class="row"><button class="pri">Salvar artigo</button><button type="button" data-wiki="cancelar">Cancelar</button></div></form>`;
+  return `${topo}<article class="card"><div><button data-wiki="editar">Editar artigo</button></div>
+    <div class="texto">${html || '<p class="mu">Artigo ainda vazio. Clique em "Editar artigo" para escrever.</p>'}</div></article>`;
+};
+
 const chipsMotivo = qs => {
   const base = qs.filter(q => (!fq.assunto || q.assunto === fq.assunto) && (!fq.formato || formatoDe(q) === fq.formato));
   const chips = [['', 'Todos', base.length], ...MOTIVOS.map(m => [m, NOMES[m], base.filter(q => q.motivo === m).length]).filter(c => c[2] || fq.motivo === c[0])];
@@ -426,11 +444,12 @@ const chipsMotivo = qs => {
 };
 const gruposAssunto = visiveis => [...new Set(visiveis.map(x => x.q.assunto || ''))]
   .map(a => ({ a, itens: visiveis.filter(x => (x.q.assunto || '') === a) })).sort((x, y) => y.itens.length - x.itens.length)
-  .map(({ a, itens }) => `<section class="grupo">
+  .map(({ a, itens }) => `<section class="grupo"><div class="grupo-linha">
     <button class="grupo-topo" data-wiki="grupo" data-g="${esc(a)}" aria-expanded="${!fechados.has(a)}">
       <span class="seta">${fechados.has(a) ? '▸' : '▾'}</span><span class="nome">${esc(nomeAssunto(a))}</span>
       <span>Próxima revisão: ${br(menorData(itens.map(x => proximaQuestao(x.q))))}</span>
       <span class="mu">${itens.length} ${itens.length === 1 ? 'questão' : 'questões'}</span></button>
+    ${a ? `<button class="ver-artigo" data-wiki="artigo-tag" data-g="${esc(a)}">${artigoDe(a) ? 'Artigo' : '+ Artigo'}</button>` : ''}</div>
     ${fechados.has(a) ? '' : itens.map(x => cartaoQuestao(x.q, x.i, x.n)).join('')}</section>`).join('');
 
 // todas as questões de uma matéria; a que está em vários cadernos aparece uma vez
@@ -473,34 +492,18 @@ const artigo = n => {
       <button class="pri" data-wiki="gravar" ${feitas.length ? '' : 'disabled'}>Registrar como bateria</button><button data-wiki="sair">Voltar</button></div>`;
   }
 
-  const sub = `<div class="subabas">${[['erros', `Resumo dos erros (${qs.length})`], ['artigo', 'Artigo']].map(([k, v]) =>
-    `<button data-wiki="aba" data-aba="${k}" class="${abaWiki === k ? 'on' : ''}">${v}</button>`).join('')}</div>`;
-
-  if (editando) return `${topo}<form class="card" id="f-artigo">
-    <div class="row ferramentas">${[['bold', '<b>N</b>', 'Negrito'], ['italic', '<i>I</i>', 'Itálico'], ['formatBlock:h3', 'Título', 'Título'], ['formatBlock:p', 'Texto', 'Texto normal'], ['insertUnorderedList', '• Lista', 'Lista']]
-      .map(([c, r, t]) => `<button type="button" data-cmd="${c}" title="${t}">${r}</button>`).join('')}
-    ${PALETA.map(([hex, nome]) => `<button type="button" class="cor" data-cmd="foreColor:${hex}" title="${nome}" aria-label="${nome}"><i style="background:${hex}"></i></button>`).join('')}
-    <label class="botao">Inserir imagem<input type="file" id="arq-imagem" accept="image/*" multiple hidden></label>
-    <span class="mu">Também dá para colar (Ctrl+V) ou arrastar imagens.</span></div>
-    <div id="editor" class="texto" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Texto do artigo">${corpo(n) || '<p><br></p>'}</div>
-    <div class="row"><button class="pri">Salvar artigo</button><button type="button" data-wiki="cancelar">Cancelar</button></div></form>`;
-
-  if (abaWiki !== 'erros') return `${topo}${sub}<article class="card"><div><button data-wiki="editar">Editar artigo</button></div>
-    <div class="texto">${corpo(n) || '<p class="mu">Artigo ainda vazio. Clique em "Editar artigo" para escrever.</p>'}</div></article>`;
-
   const visiveis = qs.map((q, i) => ({ q, i })).filter(x => casa(x.q) && doEditalFiltrado(x.q, n));
-  return `${topo}${sub}
+  return `${topo}
     ${chipsMotivo(qs.filter(q => doEditalFiltrado(q, n)))}
     ${gruposAssunto(visiveis.map(x => ({ ...x, n })))
     || `<div class="vazio">${qs.length ? 'Nenhuma questão com estes filtros.' : 'Nenhum erro cadastrado neste tema. Clique em "Registrar bateria" para cadastrar.'}</div>`}`;
 };
 const comNota = () => doCaderno().filter(n => n.resumo || n.nota || n.pegadinhas || (n.questoes || []).length).sort((a, b) => caminho(a).localeCompare(caminho(b), 'pt'));
 const exportarMd = () => baixar('enciclopedia.md', comNota().map(n => [`# ${caminho(n)}`, nomesEditais(n).map(t => '#' + t).join(' '),
-  paraMd(corpo(n)),
   ...(n.questoes || []).map((q, i) => [`### Questão ${i + 1}${q.ref ? ` (#${idLimpo(q.ref)})` : ''}`, q.assunto, q.enunciado, NOMES[q.motivo],
     q.comentario && 'Definição certa: ' + mdRico(q.comentario), gabaritoDe(q) && 'Gabarito: ' + gabaritoDe(q), q.erro && 'O que errei: ' + mdRico(q.erro),
     ...(q.imagens || []).map(im => `![imagem](${im.src})`)].filter(Boolean).join('\n\n'))
-].join('\n\n')).join('\n\n'), 'text/markdown');
+].join('\n\n')).concat(tudo.artigos.map(a => `# Artigo ${a.tag}\n\n${mdRico(a.texto)}`)).join('\n\n'), 'text/markdown');
 
 /* ---------- edital ---------- */
 let formAberto = false, abertos = null;
@@ -692,9 +695,9 @@ const telas = {
       ${temas.filter(t => raizDe(t).nome === m).map(t => {
         const c = (t.questoes || []).length, tem = c || t.resumo || t.nota || t.pegadinhas;
         return `<button class="verbete ${t === n && !grupoSel ? 'on' : ''} ${tem ? 'tem' : ''}" data-nota="${t.id}"
-        data-busca="${esc(semAcento([caminho(t), texto(corpo(t)), ...(t.questoes || []).flatMap(q => [q.ref, q.assunto && legivel(q.assunto), textoRico(q.comentario), textoRico(q.erro)])].join(' ')))}"><span>${esc(nomeTema(t))}</span><span>${c || ''}</span></button>`;
+        data-busca="${esc(semAcento([caminho(t), ...(t.questoes || []).flatMap(q => [textoRico(artigoDe(q.assunto)?.texto), q.ref, q.assunto && legivel(q.assunto), textoRico(q.comentario), textoRico(q.erro)])].join(' ')))}"><span>${esc(nomeTema(t))}</span><span>${c || ''}</span></button>`;
       }).join('')}</details>`).join('');
-    return `<div class="wiki"><div class="principal">${grupoSel ? materia(grupoSel, temas) : artigo(n)}</div>
+    return `<div class="wiki"><div class="principal">${artigoTag ? paginaArtigo(artigoTag) : grupoSel ? materia(grupoSel, temas) : artigo(n)}</div>
       <aside aria-label="Filtros e tópicos"><input id="busca" type="search" placeholder="Buscar na enciclopédia" aria-label="Buscar na enciclopédia">
       ${filtrosWiki()}<nav class="indice" aria-label="Tópicos">${indice}</nav><button class="link mu" data-acao="md">Exportar em Markdown</button></aside></div>`;
   },
@@ -763,7 +766,7 @@ function baixar(nome, texto, tipo) {
   a.href = URL.createObjectURL(new Blob([texto], { type: tipo }));
   a.download = nome; a.click(); URL.revokeObjectURL(a.href);
 }
-const irPara = () => { abaWiki = 'erros'; editQ = anotando = null; editando = false; praticando = null; };
+const irPara = () => { artigoTag = null; editQ = anotando = null; editando = false; praticando = null; };
 
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
@@ -772,7 +775,7 @@ document.addEventListener('click', async e => {
   if (ver) { diaSel = ver; desenhar(); }
   if (sem) { semana = diaSel = sem; desenhar(); }
   if (t) { tab = t; imgs['f-questao'] = []; irPara(); desenhar(); }
-  if (acao === 'ver-erros') { grupoSel = null; temaSel = id; abaWiki = 'erros'; filtroWiki = ''; limparFiltros(); irPara(); tab = 'caderno'; desenhar(); scrollTo(0, 0); }
+  if (acao === 'ver-erros') { grupoSel = null; temaSel = id; filtroWiki = ''; limparFiltros(); irPara(); tab = 'caderno'; desenhar(); scrollTo(0, 0); }
   if (acao === 'registrar') {
     const no = tudo.nodes.find(x => x.id === id); // pela enciclopédia o tema pode ser de outro edital
     if (no && no.edital_id !== atual) { atual = no.edital_id; guardarEscolha(); }
@@ -812,7 +815,6 @@ document.addEventListener('change', async e => {
   if (el.id === 'filtro-wiki') { filtroWiki = el.value; temaSel = null; irPara(); desenhar(); }
   if (el.dataset.fq) {
     fq[el.dataset.fq] = el.value; temaSel = null; irPara();
-    if (filtrando()) abaWiki = 'erros';
     desenhar();
   }
   if (el.id === 'disciplina') { disciplina = el.value; filtrarFila(); }
@@ -881,7 +883,10 @@ document.addEventListener('submit', async e => {
     if (form.id === 'f-artigo') {
       const html = limpar($('#editor').innerHTML);
       const semNada = !texto(html) && !html.includes('<img');
-      await atualizar('nodes', temaSel, { resumo: semNada ? '' : HTML + html, nota: '', pegadinhas: '' });
+      const dados = { texto: semNada ? '' : HTML + html }, ja = artigoDe(artigoTag);
+      if (semNada) { if (ja) await apagar('artigos', ja.id); }
+      else if (ja) await atualizar('artigos', ja.id, dados);
+      else await inserir('artigos', { tag: artigoTag, ...dados });
       editando = false;
     }
     if (form.id === 'f-questao') {
@@ -925,6 +930,9 @@ document.addEventListener('submit', async e => {
       }
       await atualizar('nodes', no.id, { questoes: cadernosEdit.includes(no.id)
         ? no.questoes.map((q, i) => i === pos ? editada : q) : no.questoes.filter((_, i) => i !== pos) });
+      const velho = artigoDe(antes.assunto);
+      if (velho && assunto !== antes.assunto && !artigoDe(assunto) && !tudo.nodes.some(n => (n.questoes || []).some(q => q.assunto === antes.assunto)))
+        await atualizar('artigos', velho.id, { tag: assunto });
       editQ = null;
     }
     if (form.id === 'f-erro') {
@@ -960,7 +968,8 @@ document.addEventListener('click', async e => {
   if (b.closest('[data-no]')) temaSel = b.closest('[data-no]').dataset.no;
   const no = tudo.nodes.find(x => x.id === temaSel), i = +q;
   if (wiki === 'limpar') { filtroWiki = ''; limparFiltros(); irPara(); }
-  if (wiki === 'aba') { abaWiki = b.dataset.aba; editQ = anotando = null; }
+  if (wiki === 'artigo-tag') { irPara(); artigoTag = b.dataset.g; scrollTo(0, 0); }
+  if (wiki === 'voltar') irPara();
   if (wiki === 'editar-q') { editQ = i; anotando = null; imgs['f-editar-q'] = (no.questoes[i].imagens || []).map(x => ({ ...x }));
     cadernosEdit = [no.id, ...tudo.nodes.filter(n => n.id !== no.id && (n.questoes || []).some(y => mesma(y, no.questoes[i]))).map(n => n.id)];
   }
