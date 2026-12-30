@@ -145,6 +145,10 @@ const questaoInfo = q => `${q.assunto ? `<span class="tipo">${esc(q.assunto)}</s
   ${/^\d+$/.test(q.ref || '') ? `<a href="https://www.tecconcursos.com.br/questoes/${q.ref}" target="_blank" rel="noopener">Abrir no TEC</a>` : ''}`;
 // questão repetida = mesmo ID já guardado em algum tema
 const repetida = ref => ref && tudo.nodes.flatMap(n => (n.questoes || []).map((q, i) => ({ n, q, i }))).filter(x => x.q.ref === ref);
+const outrosTemas = (q, atualDele) => {
+  const outros = (repetida(q.ref) || []).filter(x => x.n.id !== atualDele.id);
+  return outros.length ? `<p class="mu">Também em: ${outros.map(x => `<button type="button" class="link" data-nota="${x.n.id}">${esc(x.n.nome)}</button>`).join(', ')}</p>` : '';
+};
 const formErro = () => `<div class="card"><h2>Cadastrar erro ou chute consciente</h2><p class="mu">O que for guardado aqui aparece na Enciclopédia, em "Resumo dos erros".</p>
   <form id="f-questao"><label>Tópico<select name="node_id" required>${opcoes()}</select></label>${campo('ID da questão (opcional)', 'ref', 'type="text"')}<label>Assunto (vira uma tag na Enciclopédia)<input name="assunto" list="assuntos" maxlength="120" required placeholder="Ex.: Semidistribuição de Solomonoff"></label><datalist id="assuntos">${assuntos().map(t => `<option value="${esc(legivel(t))}">`).join('')}</datalist>
     ${botoes('Tipo', 'formato', [['ce', 'Certo/Errado'], ['multi', 'Múltipla escolha']], 'ce')}
@@ -500,7 +504,7 @@ const artigo = n => {
       ${qs.map((q, i) => `<div class="questao" id="questao-${i}">
       <div class="row"><b>Questão ${i + 1}</b>${q.vezes > 1 ? `<span class="tipo bad">repetida ${q.vezes}x</span>` : ''}${q.ref ? `<span class="mu">ID ${esc(q.ref)}</span>` : ''}${q.motivo ? `<span class="tipo">${esc(q.motivo)}</span>` : ''}
       <button data-wiki="apagar-q" data-q="${i}" title="Apagar questão">✕</button></div>
-      <div class="row">${questaoInfo(q)}</div>${q.enunciado ? `<p>${esc(q.enunciado)}</p>` : ''}
+      <div class="row">${questaoInfo(q)}</div>${outrosTemas(q, n)}${q.enunciado ? `<p>${esc(q.enunciado)}</p>` : ''}
       <p class="ok"><b>Gabarito: ${esc(q.alternativas[q.gabarito])}</b></p>
       ${q.comentario ? `<p class="mu">${esc(q.comentario)}</p>` : ''}</div>`).join('')
       || '<p class="mu">Nenhum erro cadastrado neste tema. O cadastro é feito na tela Baterias: clique em "Registrar bateria" acima.</p>'}</section>`;
@@ -667,18 +671,17 @@ document.addEventListener('click', e => {
   const [cmd, valor] = b.dataset.cmd.split(':');
   $('#editor').focus(); document.execCommand(cmd, false, valor);
 });
-// ID já cadastrado: puxa a tag, o gabarito e o tema
+// ID já cadastrado: puxa a tag e o gabarito. O tema escolhido não muda, porque a questão pode cair em vários
 document.addEventListener('change', e => {
   if (e.target.name !== 'ref' || !e.target.closest('#f-questao')) return;
   const form = e.target.form, achadas = repetida(e.target.value.trim());
   if (!achadas?.length) { $('#aviso-erro').innerHTML = ''; return; }
   const { n, q } = achadas.find(x => x.n.id === form.elements.node_id.value) || achadas[0];
-  if ([...form.elements.node_id.options].some(o => o.value === n.id)) form.elements.node_id.value = n.id;
   form.elements.assunto.value = q.assunto ? legivel(q.assunto) : '';
   form.elements.formato.value = q.alternativas.length === 2 ? 'ce' : 'multi';
   form.elements[q.alternativas.length === 2 ? 'gabarito_ce' : 'gabarito'].value = String(q.gabarito);
   form.elements.comentario.value = q.comentario || '';
-  $('#aviso-erro').innerHTML = `<p class="bad">Questão repetida: já está em ${esc(n.nome)}${q.motivo ? ` (${esc(q.motivo)})` : ''}. Os dados foram preenchidos; escolha o motivo desta vez e guarde.</p>`;
+  $('#aviso-erro').innerHTML = `<p class="bad">Questão repetida: já está em ${esc(achadas.map(x => x.n.nome).join(', '))}. Tag e gabarito preenchidos; confira o tópico, escolha o motivo e guarde.</p>`;
 });
 
 // o tópico escolhido na bateria vale também para o cadastro do erro
