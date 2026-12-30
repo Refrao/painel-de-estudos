@@ -275,7 +275,7 @@ const telas = {
     const temConteudo = x => (x.resumo || x.nota || x.pegadinhas || (x.questoes || []).length);
     const indice = materias.map(m => `<details ${m === raizDe(n).nome ? 'open' : ''}><summary>${esc(m)}</summary>
       ${temas.filter(t => raizDe(t).nome === m).map(t => `<button class="verbete ${t === n ? 'on' : ''}" data-nota="${t.id}"
-        data-busca="${esc([caminho(t), texto(corpo(t))].join(' ').toLowerCase())}">${esc(nomeTema(t))}
+        data-busca="${esc([caminho(t), texto(corpo(t)), ...(t.questoes || []).map(q => q.ref || '')].join(' ').toLowerCase())}">${esc(nomeTema(t))}
         ${temConteudo(t) ? '' : '<span class="mu">(vazio)</span>'} ${selo(t)}</button>`).join('')}</details>`).join('');
     return `<div class="wiki"><aside class="card">${seletorWiki()}<input id="busca" type="search" placeholder="Buscar na enciclopédia" aria-label="Buscar">
       ${indice}</aside><div>${artigo(n)}${abaWiki === 'erros' && !editando && !praticando ? tabelaPrioridade(temas) : ''}</div></div>
@@ -466,7 +466,7 @@ const artigo = n => {
     <button data-acao="registrar" data-id="${n.id}">Registrar bateria</button></div></div>
     <div class="row subabas">${abas.map(([k, v]) => `<button data-wiki="aba" data-aba="${k}" class="${abaWiki === k ? 'on' : ''}">${v}</button>`).join('')}</div>`;
 
-  if (abaWiki === 'novo') return `${cabecalho}<div class="card"><form id="f-questao"><label>Enunciado (cole a questão inteira, com as alternativas)<textarea rows="8" name="enunciado" required></textarea></label>
+  if (abaWiki === 'novo') return `${cabecalho}<div class="card"><form id="f-questao">${campo('ID da questão (opcional)', 'ref', 'type="text"')}<label>Enunciado (cole a questão inteira, com as alternativas)<textarea rows="8" name="enunciado" required></textarea></label>
     ${botoes('Tipo', 'formato', [['ce', 'Certo/Errado'], ['multi', 'Múltipla escolha']], 'ce')}
     <div class="so-ce">${botoes('Gabarito', 'gabarito_ce', [[0, 'Certo'], [1, 'Errado']])}</div>
     <div class="so-multi">${botoes('Gabarito', 'gabarito', [...'ABCDE'].map((l, i) => [i, l]))}</div>
@@ -478,7 +478,7 @@ const artigo = n => {
     return `${cabecalho}<section class="card"><h2>Resumo dos erros</h2>
       ${motivos.length ? `<div class="row">${motivos.map(([t, c]) => `<span class="tipo">${esc(t)}: ${c}</span>`).join('')}</div>` : ''}
       ${qs.map((q, i) => `<div class="questao" id="questao-${i}">
-      <div class="row"><b>Questão ${i + 1}</b>${q.motivo ? `<span class="tipo">${esc(q.motivo)}</span>` : ''}
+      <div class="row"><b>Questão ${i + 1}</b>${q.ref ? `<span class="mu">ID ${esc(q.ref)}</span>` : ''}${q.motivo ? `<span class="tipo">${esc(q.motivo)}</span>` : ''}
       <button data-wiki="apagar-q" data-q="${i}" title="Apagar questão">✕</button></div>
       <p>${esc(q.enunciado)}</p>
       <p class="ok"><b>Gabarito: ${esc(q.alternativas[q.gabarito])}</b></p>
@@ -507,7 +507,7 @@ document.addEventListener('click', async e => {
   if (acao === 'apagar' && confirm('Apagar? Se for um nó do edital, os filhos e as baterias também serão apagados.')) { await apagar(b.dataset.t, id); desenhar(); }
   if (acao === 'md') baixar('enciclopedia.md', comNota().map(n => [`# ${caminho(n)}`, nomesEditais(n).map(t => '#' + t).join(' '),
     paraMd(corpo(n)),
-    ...(n.questoes || []).map((q, i) => `### Questão ${i + 1}\n\n${q.enunciado}\n\n${q.alternativas.map(rotulo).join('\n')}\n\nGabarito: ${letra(q.gabarito)}. ${q.motivo ? `(${q.motivo}) ` : ''}${q.comentario}`)
+    ...(n.questoes || []).map((q, i) => `### Questão ${i + 1}${q.ref ? ` (ID ${q.ref})` : ''}\n\n${q.enunciado}\n\n${q.alternativas.map(rotulo).join('\n')}\n\nGabarito: ${letra(q.gabarito)}. ${q.motivo ? `(${q.motivo}) ` : ''}${q.comentario}`)
   ].join('\n\n')).join('\n\n'), 'text/markdown');
   if (acao === 'sair') { await sb.auth.signOut(); location.reload(); }
 });
@@ -565,7 +565,7 @@ document.addEventListener('submit', async e => {
       const marcado = ce ? d.gabarito_ce : d.gabarito, gabarito = +marcado;
       if (marcado === undefined) return alert('Clique no gabarito.');
       const no = tudo.nodes.find(x => x.id === temaSel);
-      await atualizar('nodes', temaSel, { questoes: [...(no.questoes || []), { enunciado: d.enunciado, alternativas, gabarito, motivo: d.motivo || '', comentario: d.comentario }] });
+      await atualizar('nodes', temaSel, { questoes: [...(no.questoes || []), { enunciado: d.enunciado, alternativas, gabarito, ref: d.ref.trim(), motivo: d.motivo || '', comentario: d.comentario }] });
       abaWiki = 'erros';
       desenhar();
       return $('#questao-' + ((no.questoes || []).length - 1))?.scrollIntoView({ block: 'center' });
