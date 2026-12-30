@@ -17,7 +17,7 @@ const db = {
   get baterias() { const ids = new Set(this.nodes.map(n => n.id)); return tudo.baterias.filter(b => ids.has(b.node_id)); }
 };
 const guardarEscolha = () => { try { localStorage.setItem('edital', atual); } catch {} };
-let semana = null, diaSel = null, tab = 'plano', alvo = null, timer = null, fim = 0;
+let semana = null, diaSel = null, materiaSel = null, temaSel = null, tab = 'plano', alvo = null, timer = null, fim = 0;
 const sb = CONFIG.url && CONFIG.key ? supabase.createClient(CONFIG.url, CONFIG.key) : null;
 
 /* ---------- armazenamento ---------- */
@@ -59,7 +59,7 @@ async function apagar(t, id) {
 
 /* ---------- árvore ---------- */
 const filhos = id => db.nodes.filter(n => (n.parent_id || null) === id).sort((a, b) => a.nome.localeCompare(b.nome, 'pt'));
-const caminho = n => n.parent_id ? caminho(db.nodes.find(x => x.id === n.parent_id)) + ' > ' + n.nome : n.nome;
+const caminho = n => n.parent_id ? caminho(tudo.nodes.find(x => x.id === n.parent_id)) + ' > ' + n.nome : n.nome;
 const folhas = () => db.nodes.filter(n => !db.nodes.some(f => f.parent_id === n.id))
   .map(n => ({ n, st: estado(n, db.baterias) }));
 const opcoes = () => folhas().sort((a, b) => caminho(a.n).localeCompare(caminho(b.n), 'pt'))
@@ -239,13 +239,29 @@ const telas = {
   },
 
   caderno() {
-    if (!db.nodes.length) return vazio;
-    const n = db.nodes.find(x => x.id === alvo) || folhas()[0].n;
-    alvo = n.id;
-    return `<form class="card" id="f-nota"><h2>Regra de ouro / pegadinha</h2>
-      <label>Tópico<select name="node_id" id="sel-nota">${opcoes()}</select></label>
+    const temas = doCaderno().sort((x, y) => caminho(x).localeCompare(caminho(y), 'pt'));
+    if (!temas.length) return vazio;
+    const materias = [...new Set(temas.map(raizDe))].sort((x, y) => x.nome.localeCompare(y.nome, 'pt'));
+    const materia = materias.find(m => m.id === materiaSel) || materias[0];
+    const daMateria = temas.filter(n => raizDe(n) === materia);
+    const n = daMateria.find(x => x.id === temaSel) || daMateria[0];
+    materiaSel = materia.id; temaSel = n.id;
+    const nomeTema = x => caminho(x).split(' > ').slice(1).join(' > ') || x.nome;
+    const opcao = (x, rotulo, sel) => `<option value="${x.id}" ${sel ? 'selected' : ''}>${esc(rotulo)}</option>`;
+    const etiquetas = x => [x.edital_id, ...(x.tags || [])].map(id => tudo.editais.find(e => e.id === id)).filter(Boolean)
+      .map(e => `<span class="tipo">${esc(e.nome)}</span>`).join(' ');
+    return `<form class="card" id="f-nota"><h2>Regra de ouro / pegadinha</h2><div class="grid">
+      <label>Matéria<select id="sel-materia">${materias.map(m => opcao(m, m.nome, m === materia)).join('')}</select></label>
+      <label>Tema<select id="sel-tema">${daMateria.map(x => opcao(x, nomeTema(x), x === n)).join('')}</select></label></div>
+      <fieldset class="row"><legend class="mu">Editais em que este tema cai</legend>${tudo.editais.map(e =>
+        `<label class="row"><input type="checkbox" name="tag" value="${e.id}" ${e.id === n.edital_id || (n.tags || []).includes(e.id) ? 'checked' : ''}
+        ${e.id === n.edital_id ? 'disabled' : ''}> ${esc(e.nome)}</label>`).join('')}</fieldset>
       <p class="mu">Uma regra por linha. Cada linha vira um cartão no Anki.</p>
-      <textarea name="nota">${esc(n.nota)}</textarea><button class="pri">Salvar nota</button></form>
+      <textarea name="nota">${esc(n.nota)}</textarea><button class="pri">Salvar</button></form>
+      ${tabelaPrioridade(temas)}
+      <div class="card"><h2>Anotações deste edital</h2>${comNota().map(x => `<div class="nota"><button class="link" data-nota="${x.id}">
+        <b>${esc(caminho(x))}</b></button> ${selo(x)} ${etiquetas(x)}<div class="mu" style="white-space:pre-wrap">${esc(x.nota)}</div></div>`).join('')
+        || '<p class="mu">Nenhuma ainda.</p>'}</div>
       <div class="card"><h2>Exportar</h2><div class="row"><button data-acao="md">Markdown (Obsidian)</button>
       <button data-acao="csv">CSV (Anki)</button></div></div>`;
   },
@@ -295,21 +311,52 @@ function baixar(nome, texto, tipo) {
   a.href = URL.createObjectURL(new Blob([texto], { type: tipo }));
   a.download = nome; a.click(); URL.revokeObjectURL(a.href);
 }
-const comNota = () => db.nodes.filter(n => n.nota.trim()).sort((a, b) => caminho(a).localeCompare(caminho(b), 'pt'));
+// temas do edital atual: os próprios e os marcados com a etiqueta dele
+const doCaderno = () => tudo.nodes.filter(n => (n.edital_id === atual || (n.tags || []).includes(atual)) && !tudo.nodes.some(f => f.parent_id === n.id));
+const raizDe = n => n.parent_id ? raizDe(tudo.nodes.find(x => x.id === n.parent_id)) : n;
+const nomesEditais = n => [n.edital_id, ...(n.tags || [])].map(id => tudo.editais.find(e => e.id === id)?.nome).filter(Boolean)
+  .map(s => s.replace(/\s+/g, '_'));
+// Prioridade de revisão pelos erros das últimas 3 sessões (chute consciente conta como erro)
+const prioridade = n => {
+  const bs = tudo.baterias.filter(b => b.node_id === n.id);
+  if (!bs.length) return null;
+  const datas = [...new Set(bs.map(b => b.data))].sort().slice(-3);
+  const ult = bs.filter(b => datas.includes(b.data));
+  const total = ult.reduce((s, b) => s + b.total, 0);
+  const erros = ult.reduce((s, b) => s + b.total - b.acertos + b.chutes, 0);
+  const erro = erros / total;
+  const [nivel, ordem, cor] = erro >= .3 ? (n.peso >= 4 ? ['Crítica', 0, 'bad'] : ['Alta', 1, 'bad'])
+    : erro >= .15 ? ['Média', 2, 'ac'] : ['Baixa', 3, 'ok'];
+  const tipos = Object.entries(TIPOS).map(([k, v]) => [v, ult.reduce((s, b) => s + b[k], 0)]).filter(x => x[1]).sort((a, b) => b[1] - a[1]);
+  return { nivel, ordem, cor, erro, erros, total, peso: n.peso, principal: tipos[0]?.[0] || '—' };
+};
+const selo = n => { const p = prioridade(n); return p ? `<span class="tipo"><span class="quadrado" style="background:var(--${p.cor})"></span>${p.nivel}</span>` : ''; };
+const tabelaPrioridade = temas => {
+  const lista = temas.map(n => ({ n, p: prioridade(n) })).filter(x => x.p)
+    .sort((a, b) => a.p.ordem - b.p.ordem || b.p.peso * b.p.erro - a.p.peso * a.p.erro);
+  return `<div class="card"><h2>Prioridade de revisão</h2>
+    <p class="mu">Erro nas últimas 3 sessões: 30% ou mais = Alta (Crítica se peso 4 ou 5) · 15% a 29% = Média · abaixo de 15% = Baixa.</p>
+    ${lista.length ? `<div class="scroll"><table><tr><th>Prioridade</th><th>Tema</th><th>Erros</th><th>Erro mais comum</th></tr>${lista.map(({ n, p }) =>
+      `<tr><td>${selo(n)}</td><td><button class="link" data-nota="${n.id}">${esc(caminho(n))}</button></td>
+      <td>${p.erros}/${p.total} (${pct(p.erro)})</td><td>${p.principal}</td></tr>`).join('')}</table></div>`
+      : '<p class="mu">Registre baterias para classificar os temas.</p>'}</div>`;
+};
+const comNota = () => doCaderno().filter(n => n.nota.trim()).sort((a, b) => caminho(a).localeCompare(caminho(b), 'pt'));
 const regras = n => n.nota.split('\n').map(s => s.trim()).filter(Boolean);
 const aspas = s => `"${s.replace(/"/g, '""')}"`;
 
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
-  const { tab: t, acao, id, ver, semana: sem } = b.dataset;
+  const { tab: t, acao, id, ver, semana: sem, nota } = b.dataset;
+  if (nota) { temaSel = nota; materiaSel = raizDe(tudo.nodes.find(n => n.id === nota)).id; desenhar(); scrollTo(0, 0); }
   if (ver) { diaSel = ver; desenhar(); }
   if (sem) { semana = diaSel = sem; desenhar(); }
   if (t) { tab = t; desenhar(); }
   if (acao === 'registrar') { alvo = id; tab = 'bateria'; desenhar(); }
   if (acao === 'timer') { fim = Date.now() + 50 * 60000; clearInterval(timer); timer = setInterval(relogio, 1000); relogio(); }
   if (acao === 'apagar' && confirm('Apagar? Se for um nó do edital, os filhos e as baterias também serão apagados.')) { await apagar(b.dataset.t, id); desenhar(); }
-  if (acao === 'md') baixar('caderno-de-erros.md', comNota().map(n => `## ${caminho(n)}\n\n${regras(n).map(r => '- ' + r).join('\n')}\n`).join('\n'), 'text/markdown');
-  if (acao === 'csv') baixar('anki.csv', comNota().flatMap(n => regras(n).map(r => aspas(caminho(n)) + ',' + aspas(r))).join('\n'), 'text/csv');
+  if (acao === 'md') baixar('caderno-de-erros.md', comNota().map(n => `## ${caminho(n)}\n\n${nomesEditais(n).map(t => '#' + t).join(' ')}\n\n${regras(n).map(r => '- ' + r).join('\n')}\n`).join('\n'), 'text/markdown');
+  if (acao === 'csv') baixar('anki.csv', comNota().flatMap(n => regras(n).map(r => aspas(caminho(n)) + ',' + aspas(r) + ',' + aspas(nomesEditais(n).join(' ')))).join('\n'), 'text/csv');
   if (acao === 'sair') { await sb.auth.signOut(); location.reload(); }
 });
 document.addEventListener('change', async e => {
@@ -325,9 +372,10 @@ document.addEventListener('change', async e => {
       const nome = prompt('Nome do novo edital (ex.: SEFAZ BA)')?.trim();
       if (nome) atual = (await inserir('editais', { nome })).id;
     } else atual = e.target.value;
-    guardarEscolha(); diaSel = semana = alvo = null; desenhar();
+    guardarEscolha(); diaSel = semana = alvo = materiaSel = temaSel = null; desenhar();
   }
-  if (e.target.id === 'sel-nota') { alvo = e.target.value; desenhar(); }
+  if (e.target.id === 'sel-materia') { materiaSel = e.target.value; temaSel = null; desenhar(); }
+  if (e.target.id === 'sel-tema') { temaSel = e.target.value; desenhar(); }
 });
 document.addEventListener('submit', async e => {
   e.preventDefault();
@@ -340,7 +388,10 @@ document.addEventListener('submit', async e => {
       return await iniciar();
     }
     if (form.id === 'f-edital') await importar(d.texto);
-    if (form.id === 'f-nota') { await atualizar('nodes', d.node_id, { nota: d.nota }); alert('Nota salva.'); }
+    if (form.id === 'f-nota') {
+      const tags = [...form.querySelectorAll('[name=tag]:checked:not(:disabled)')].map(c => c.value);
+      await atualizar('nodes', temaSel, { nota: d.nota, tags }); alert('Nota salva.');
+    }
     if (form.id === 'f-bateria') {
       for (const k of ['total', 'acertos', 'chutes', 'minutos', ...Object.keys(TIPOS)]) d[k] = +d[k];
       if (d.acertos > d.total) return alert('Acertos maior que o total.');

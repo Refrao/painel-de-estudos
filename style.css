@@ -48,3 +48,5 @@ main.larga{max-width:1500px}
 .quadrado{display:inline-block;width:8px;height:8px;margin-right:8px}
 .estrelas span{color:var(--mu)}
 .ponto{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--ln)}.ponto.hoje{background:var(--ok)}
+fieldset{border:0;padding:0;margin:10px 0}fieldset label{flex-direction:row;margin-right:10px}
+.nota{padding:8px 0;border-bottom:1px solid var(--ln)}

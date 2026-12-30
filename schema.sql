@@ -86,3 +86,6 @@ update public.agenda t set edital_id = e.id from public.editais e where e.user_i
 alter table public.nodes alter column edital_id set not null;
 alter table public.simulados alter column edital_id set not null;
 alter table public.agenda alter column edital_id set not null;
+
+-- Etiquetas: um tema pode cair em mais de um edital
+alter table public.nodes add column tags uuid[] not null default '{}';
