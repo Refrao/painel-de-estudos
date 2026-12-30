@@ -41,8 +41,18 @@ function estado(node, baterias, dataRef = hoje()) {
   };
 }
 
+// Revisão de cada questão do caderno: errou 1ª vez = 7 dias; errou de novo = 3; acertou ao refazer = dobra.
+function proximaQuestao(q) {
+  const ev = [...(q.datas || []).map(d => ({ d, ok: false })), ...(q.revisoes || [])]
+    .sort((a, b) => a.d.localeCompare(b.d));
+  if (!ev.length) return null;
+  let i = 0;
+  ev.forEach(e => i = !i ? (e.ok ? 14 : REGRAS.intervaloInicial) : e.ok ? Math.min(REGRAS.maximo, i * 2) : REGRAS.minimo);
+  return somaDias(ev.at(-1).d, i);
+}
+
 // Fila: 1º revisões vencidas, 2º maior score
 const ordenarFila = itens =>
   [...itens].sort((a, b) => (b.st.vencida - a.st.vencida) || (b.st.score - a.st.score));
 
-if (typeof module !== 'undefined') module.exports = { proximoIntervalo, estado, ordenarFila, taxa, somaDias };
+if (typeof module !== 'undefined') module.exports = { proximoIntervalo, estado, ordenarFila, taxa, somaDias, proximaQuestao };

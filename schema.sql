@@ -100,3 +100,6 @@ alter table public.baterias add column desconhecimento int not null default 0;
 
 -- tipo de erro "esquecimento"
 alter table public.baterias add column esquecimento int not null default 0;
+
+-- Plano do dia: atividades marcadas uma a uma
+alter table public.agenda add column feitos jsonb not null default '[]';
