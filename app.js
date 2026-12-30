@@ -155,18 +155,14 @@ const telas = {
     const f = ordenarFila(folhas().map(x => ({ ...x, q: quando(x.n) })).sort((x, y) => x.q.localeCompare(y.q) || caminho(x.n).localeCompare(caminho(y.n), 'pt')));
     if (!f.length) return vazio;
     const raiz = n => n.parent_id ? raiz(db.nodes.find(x => x.id === n.parent_id)) : n.nome;
-    const max = Math.max(...f.map(x => x.st.score));
     const linhas = f.map(({ n, st }, i) => {
       const [, codigo = '—', titulo = n.nome] = n.nome.match(/^([A-Z]\d{2}) (.*)$/) || [];
       const bs = db.baterias.filter(b => b.node_id === n.id);
       const min = bs.reduce((t, b) => t + b.minutos, 0);
       const tipo = st.vencida ? 'Revisão' : st.ultima ? 'Questões' : 'Teoria';
-      const [prio, cor] = st.vencida ? ['Indispensável', 'bad'] : st.score >= max * .66 ? ['Indispensável', 'ok']
-        : st.score >= max * .33 ? ['Importante', 'ac'] : ['Complementar', 'mu'];
       return `<tr><td><span class="ponto ${bs.some(b => b.data === hoje()) ? 'hoje' : ''}"></span></td>
         <td><span class="num">${i + 1}</span></td><td>${esc(raiz(n))}</td><td><span class="tipo">${tipo}</span></td>
         <td class="titulo"><button class="link" data-acao="registrar" data-id="${n.id}" title="Registrar bateria">${esc(titulo)}</button></td>
-        <td><span class="quadrado" style="background:var(--${cor})"></span>${prio}</td>
         <td class="estrelas" aria-label="${n.peso} de 5">${'★'.repeat(n.peso)}<span>${'☆'.repeat(5 - n.peso)}</span></td>
         <td>${String(min / 60 | 0).padStart(2, '0')}h ${String(min % 60).padStart(2, '0')}m</td>
         <td>${pct(st.recente)}</td><td>${esc(codigo)}</td></tr>`;
@@ -174,8 +170,7 @@ const telas = {
     return `<div class="card row"><span>Bloco de 50 min: <b>${esc(f[0].n.nome)}</b></span>
       <button class="pri" data-acao="timer">Iniciar 50 min</button><span class="big" id="relogio"></span></div>
       <details class="card tabela" open><summary>Principais <span class="mu">${f.length} tópicos</span></summary><div class="scroll"><table>
-      <tr><th></th><th>#</th><th>Disciplina</th><th>Tipo</th><th>Título</th><th title="Peso, taxa de erro e dias sem revisar">Prioridade</th>
-      <th title="Peso no edital">Relevância</th><th>Tempo</th><th>Desempenho</th><th>Código</th></tr>${linhas}</table></div></details>`;
+      <tr><th></th><th>#</th><th>Disciplina</th><th>Tipo</th><th>Título</th><th title="Peso no edital">Peso</th><th>Tempo</th><th>Desempenho</th><th>Código</th></tr>${linhas}</table></div></details>`;
   },
 
   edital() {
@@ -249,7 +244,7 @@ const telas = {
     const temConteudo = x => (x.resumo || x.nota || x.pegadinhas || (x.questoes || []).length);
     const indice = materias.map(m => `<details ${m === raizDe(n).nome ? 'open' : ''}><summary>${esc(m)}</summary>
       ${temas.filter(t => raizDe(t).nome === m).map(t => `<button class="verbete ${t === n ? 'on' : ''}" data-nota="${t.id}"
-        data-busca="${esc([caminho(t), t.resumo, t.nota, t.pegadinhas].join(' ').toLowerCase())}">${esc(nomeTema(t))}
+        data-busca="${esc([caminho(t), texto(corpo(t))].join(' ').toLowerCase())}">${esc(nomeTema(t))}
         ${temConteudo(t) ? '' : '<span class="mu">(vazio)</span>'} ${selo(t)}</button>`).join('')}</details>`).join('');
     return `<div class="wiki"><aside class="card">${seletorWiki()}<input id="busca" type="search" placeholder="Buscar na enciclopédia" aria-label="Buscar">
       ${indice}</aside><div>${artigo(n)}${abaWiki === 'erros' && !editando && !praticando ? tabelaPrioridade(temas) : ''}</div></div>
@@ -342,7 +337,59 @@ const formatar = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').split('\n')
   .map(l => l.startsWith('## ') ? `<h3>${l.slice(3)}</h3>` : l.startsWith('- ') ? `<li>${l.slice(2)}</li>` : l ? `<p>${l}</p>` : '').join('');
 const botoes = (titulo, nome, opcoes, marcado) => `<fieldset class="row"><legend class="mu">${titulo}</legend>${opcoes.map(([v, t]) =>
   `<label class="row tipo"><input type="radio" name="${nome}" value="${v}" ${v === marcado ? 'checked' : ''}> ${t}</label>`).join('')}</fieldset>`;
+// artigo: texto livre em HTML. SECOES só serve para converter o que foi escrito no formato antigo.
 const SECOES = { resumo: 'Resumo do tema', nota: 'Regras de ouro', pegadinhas: 'Pegadinhas' };
+const PERMITIDAS = 'P DIV BR B STRONG I EM U S H2 H3 H4 UL OL LI IMG A TABLE TBODY THEAD TR TD TH BLOCKQUOTE PRE CODE SPAN SUB SUP'.split(' ');
+// mantém só as tags acima e os endereços seguros (texto colado de sites pode trazer scripts)
+const limpar = html => {
+  const doc = new DOMParser().parseFromString(html, 'text/html');
+  doc.querySelectorAll('script,style,iframe,object,template,svg,math,noscript').forEach(x => x.remove());
+  [...doc.body.querySelectorAll('*')].reverse().forEach(el => {
+    if (!PERMITIDAS.includes(el.tagName)) return el.replaceWith(...el.childNodes);
+    const src = el.getAttribute('src') || '', href = el.getAttribute('href') || '';
+    [...el.attributes].forEach(a => el.removeAttribute(a.name));
+    if (el.tagName === 'IMG') /^(data:image\/(png|jpe?g|gif|webp);|https:)/i.test(src) ? el.setAttribute('src', src) : el.remove();
+    if (el.tagName === 'A' && /^https?:/i.test(href)) { el.setAttribute('href', href); el.setAttribute('target', '_blank'); el.setAttribute('rel', 'noopener'); }
+  });
+  return doc.body.innerHTML;
+};
+const HTML = '<!--html-->';
+const corpo = n => (n.resumo || '').startsWith(HTML) ? limpar(n.resumo)
+  : Object.entries(SECOES).filter(([k]) => n[k]).map(([k, v]) => (k === 'resumo' ? '' : `<h3>${v}</h3>`) + formatar(n[k])).join('');
+const texto = html => new DOMParser().parseFromString(html.replace(/<\/(p|div|h\d|li)>|<br>/g, '$& '), 'text/html').body.textContent.trim();
+// HTML → Markdown simples, para a exportação
+const paraMd = html => {
+  const andar = el => [...el.childNodes].map(c => {
+    if (c.nodeType === 3) return c.textContent;
+    const t = andar(c), tag = c.tagName;
+    if (tag === 'IMG') return `\n![imagem](${c.getAttribute('src')})\n`;
+    if (tag === 'BR') return '\n';
+    if (/^H\d$/.test(tag)) return `\n## ${t}\n`;
+    if (tag === 'LI') return `- ${t}\n`;
+    if (tag === 'B' || tag === 'STRONG') return `**${t}**`;
+    if (tag === 'I' || tag === 'EM') return `*${t}*`;
+    if (tag === 'A') return `[${t}](${c.getAttribute('href') || ''})`;
+    return ['P', 'DIV', 'UL', 'OL', 'TR', 'BLOCKQUOTE', 'PRE'].includes(tag) ? `\n${t}\n` : t;
+  }).join('');
+  return andar(new DOMParser().parseFromString(html, 'text/html').body).replace(/\n{3,}/g, '\n\n').trim();
+};
+// reduz a imagem (máx. 1400 px) e a devolve embutida, para ser salva junto com o texto
+const reduzir = async arquivo => {
+  const img = await createImageBitmap(arquivo);
+  const escala = Math.min(1, 1400 / img.width);
+  const c = Object.assign(document.createElement('canvas'), { width: Math.round(img.width * escala), height: Math.round(img.height * escala) });
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL('image/webp', .85);
+};
+const inserirImagens = async arquivos => {
+  const editor = $('#editor');
+  for (const a of arquivos) {
+    if (!a.type.startsWith('image/')) continue;
+    let src; try { src = await reduzir(a); } catch { alert('Não consegui ler esta imagem.'); continue; }
+    editor.focus();
+    document.execCommand('insertHTML', false, `<img src="${src}"><p><br></p>`);
+  }
+};
 const letra = i => 'ABCDE'[i];
 const rotulo = (a, i) => a === letra(i) ? a : `${letra(i)}) ${esc(a)}`;
 const linksTEC = n => {
@@ -373,8 +420,11 @@ const artigo = n => {
   }
 
   if (editando) return `<form class="card" id="f-artigo">${topo}
-    <p class="mu">Use "## " para subtítulo, "- " para lista e **texto** para negrito.</p>
-    ${Object.entries(SECOES).map(([k, v]) => `<label>${v}<textarea name="${k}" rows="${k === 'resumo' ? 14 : 5}">${esc(n[k])}</textarea></label>`).join('')}
+    <div class="row ferramentas">${[['bold', '<b>N</b>', 'Negrito'], ['italic', '<i>I</i>', 'Itálico'], ['formatBlock:h3', 'Título', 'Título'], ['formatBlock:p', 'Texto', 'Texto normal'], ['insertUnorderedList', '• Lista', 'Lista']]
+      .map(([c, r, t]) => `<button type="button" data-cmd="${c}" title="${t}">${r}</button>`).join('')}
+    <label class="botao">Inserir imagem<input type="file" id="arq-imagem" accept="image/*" multiple hidden></label>
+    <span class="mu">Também dá para colar (Ctrl+V) ou arrastar imagens.</span></div>
+    <div id="editor" class="texto" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Texto do artigo">${corpo(n) || '<p><br></p>'}</div>
     <button class="pri">Salvar artigo</button> <button type="button" data-wiki="cancelar">Cancelar</button></form>`;
 
   const tec = linksTEC(n);
@@ -406,8 +456,7 @@ const artigo = n => {
   }
 
   return `${cabecalho}<article class="card"><button data-wiki="editar">Editar artigo</button>
-    ${Object.entries(SECOES).map(([k, v]) => n[k] ? `<h3 class="secao">${v}</h3>${formatar(n[k])}` : '').join('')
-      || '<p class="mu">Artigo ainda vazio. Clique em "Editar artigo" para escrever.</p>'}</article>`;
+    <div class="texto">${corpo(n) || '<p class="mu">Artigo ainda vazio. Clique em "Editar artigo" para escrever.</p>'}</div></article>`;
 };
 const comNota = () => doCaderno().filter(n => n.resumo || n.nota || n.pegadinhas || (n.questoes || []).length).sort((a, b) => caminho(a).localeCompare(caminho(b), 'pt'));
 
@@ -426,7 +475,7 @@ document.addEventListener('click', async e => {
   if (acao === 'timer') { fim = Date.now() + 50 * 60000; clearInterval(timer); timer = setInterval(relogio, 1000); relogio(); }
   if (acao === 'apagar' && confirm('Apagar? Se for um nó do edital, os filhos e as baterias também serão apagados.')) { await apagar(b.dataset.t, id); desenhar(); }
   if (acao === 'md') baixar('enciclopedia.md', comNota().map(n => [`# ${caminho(n)}`, nomesEditais(n).map(t => '#' + t).join(' '),
-    ...Object.entries(SECOES).filter(([k]) => n[k]).map(([k, v]) => `## ${v}\n\n${n[k]}`),
+    paraMd(corpo(n)),
     ...(n.questoes || []).map((q, i) => `### Questão ${i + 1}\n\n${q.enunciado}\n\n${q.alternativas.map(rotulo).join('\n')}\n\nGabarito: ${letra(q.gabarito)}. ${q.motivo ? `(${q.motivo}) ` : ''}${q.comentario}`)
   ].join('\n\n')).join('\n\n'), 'text/markdown');
   if (acao === 'sair') { await sb.auth.signOut(); location.reload(); }
@@ -437,7 +486,7 @@ document.addEventListener('change', async e => {
   if (e.target.dataset.tag) {
     const tags = tudo.nodes.find(x => x.id === temaSel).tags || [], id = e.target.dataset.tag;
     await atualizar('nodes', temaSel, { tags: e.target.checked ? [...tags, id] : tags.filter(t => t !== id) });
-    desenhar();
+    if (!editando) desenhar();
   }
   if (e.target.dataset.feito) { await atualizar('agenda', e.target.dataset.feito, { feito: e.target.checked }); desenhar(); }
   if (e.target.id === 'sel-dia' && e.target.value) { semana = diaSel = e.target.value; desenhar(); }
@@ -465,7 +514,9 @@ document.addEventListener('submit', async e => {
     }
     if (form.id === 'f-edital') await importar(d.texto);
     if (form.id === 'f-artigo') {
-      await atualizar('nodes', temaSel, { resumo: d.resumo, nota: d.nota, pegadinhas: d.pegadinhas });
+      const html = limpar($('#editor').innerHTML);
+      const vazio = !texto(html) && !html.includes('<img');
+      await atualizar('nodes', temaSel, { resumo: vazio ? '' : HTML + html, nota: '', pegadinhas: '' });
       editando = false;
     }
     if (form.id === 'f-questao') {
@@ -529,6 +580,27 @@ document.addEventListener('input', e => {
     d.querySelectorAll('.verbete').forEach(v => { v.hidden = !v.dataset.busca.includes(termo); achou ||= !v.hidden; });
     d.hidden = !achou; if (termo) d.open = true;
   });
+});
+
+document.addEventListener('mousedown', e => { if (e.target.closest('[data-cmd]')) e.preventDefault(); }); // mantém a seleção
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-cmd]'); if (!b) return;
+  const [cmd, valor] = b.dataset.cmd.split(':');
+  $('#editor').focus(); document.execCommand(cmd, false, valor);
+});
+document.addEventListener('change', async e => {
+  if (e.target.id !== 'arq-imagem') return;
+  await inserirImagens([...e.target.files]); e.target.value = '';
+});
+for (const evento of ['paste', 'drop']) document.addEventListener(evento, e => {
+  const editor = e.target.closest?.('#editor') || e.target.parentElement?.closest('#editor'); if (!editor) return;
+  const dados = e.clipboardData || e.dataTransfer;
+  const imagens = [...dados.files].filter(f => f.type.startsWith('image/'));
+  const html = dados.getData('text/html');
+  if (!imagens.length && !html) return; // texto puro: comportamento normal
+  e.preventDefault();
+  if (html && texto(limpar(html))) document.execCommand('insertHTML', false, limpar(html));
+  else inserirImagens(imagens);
 });
 
 async function iniciar() {

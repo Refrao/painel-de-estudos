@@ -72,3 +72,12 @@ label.tipo:has(input:checked:not(:disabled)){border-color:var(--ac);background:c
 .questao .row button{margin-left:auto}
 .subabas{margin:12px 0}
 .subabas button.on{background:var(--ac);color:var(--bg);border-color:var(--ac)}
+.texto{line-height:1.6;overflow-wrap:anywhere;margin-top:12px}
+.texto img{max-width:100%;height:auto;border-radius:6px;margin:8px 0}
+.texto ul,.texto ol{margin-left:20px}
+.texto table{border-collapse:collapse}.texto td,.texto th{border:1px solid color-mix(in srgb,currentColor 25%,transparent);padding:4px 8px}
+#editor{min-height:340px;padding:12px;border:1px solid color-mix(in srgb,currentColor 25%,transparent);border-radius:8px}
+#editor:focus{outline:2px solid var(--ac)}
+.ferramentas{gap:6px;margin:10px 0}
+label.botao{width:auto;margin:0;padding:8px 12px;border:1px solid color-mix(in srgb,currentColor 25%,transparent);border-radius:8px;cursor:pointer;color:var(--tx)}
+.texto li{margin-left:20px}.texto li li{margin-left:36px}
