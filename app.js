@@ -6,6 +6,8 @@ const TABS = { plano: 'Plano do dia', fila: 'O que estudar', edital: 'Edital', b
 const TIPOS = { desconhecimento: '#desconhecimento', esquecimento: '#esquecimento', teoria: '#teoria', pegadinha: '#pegadinha', desatencao: '#desatenção', lei_seca: '#lei_seca' };
 // motivos de uma questão ir para revisão: os tipos de erro e o chute consciente (acertou sem saber)
 const MOTIVOS = [...Object.values(TIPOS), '#chute_consciente'];
+// quantas vezes cada motivo aparece (questão repetida conta cada vez)
+const contarMotivos = qs => MOTIVOS.map(m => [m, qs.filter(q => q.motivo === m).reduce((s, q) => s + (q.vezes || 1), 0)]).filter(x => x[1]);
 const tudo = { editais: [], nodes: [], baterias: [], simulados: [], agenda: [] };
 const COM_EDITAL = ['nodes', 'simulados', 'agenda'];
 let atual = null; // edital selecionado
@@ -267,14 +269,11 @@ const telas = {
       ${campo('Total de questões', 'total', 'type="number" min="1" required')}
       ${campo('Acertos', 'acertos', 'type="number" min="0" required')}
       ${campo('Dos acertos, chutes conscientes', 'chutes')}${campo('Minutos', 'minutos')}</div>
-      <p class="mu">Classifique os erros:</p>
-      <div class="grid">${Object.entries(TIPOS).map(([k, v]) => campo(v, k)).join('')}</div>
       <button class="pri">Salvar</button></form>
       ${formErro()}
-      <div class="card"><h2>Histórico</h2><div class="scroll"><table><tr><th>Data</th><th>Tópico</th><th>Acertos</th><th>Chutes</th><th>Min</th><th>Erros</th><th></th></tr>
+      <div class="card"><h2>Histórico</h2><div class="scroll"><table><tr><th>Data</th><th>Tópico</th><th>Acertos</th><th>Chutes</th><th>Min</th><th></th></tr>
       ${[...db.baterias].sort((a, b) => b.data.localeCompare(a.data)).slice(0, 30).map(b => `<tr><td>${br(b.data)}</td>
       <td>${esc(caminho(db.nodes.find(n => n.id === b.node_id)))}</td><td>${b.acertos}/${b.total}</td><td>${b.chutes}</td><td>${b.minutos}</td>
-      <td class="mu">${Object.entries(TIPOS).filter(([k]) => b[k]).map(([k, v]) => `${v} ${b[k]}`).join(' ')}</td>
       <td><button data-acao="apagar" data-t="baterias" data-id="${b.id}">✕</button></td></tr>`).join('')}</table></div></div>`;
   },
 
@@ -291,7 +290,8 @@ const telas = {
         <circle cx="${X(st.recente) + d * 14}" cy="${Y(n.peso)}" r="10" fill="var(--${critico ? 'bad' : 'ac'})"/>
         <text x="${X(st.recente) + d * 14}" y="${Y(n.peso) + 4}" text-anchor="middle" style="fill:var(--bg);font-size:11px">${i + 1}</text></g>`;
     }).join('');
-    const erros = Object.entries(TIPOS).map(([k, v]) => `${v}: <b>${db.baterias.reduce((s, b) => s + b[k], 0)}</b>`).join(' · ');
+    const erros = contarMotivos(db.nodes.flatMap(n => n.questoes || [])).map(([m, c]) => `${esc(m)}: <b>${c}</b>`).join(' · ')
+      || '<span class="mu">Cadastre as questões erradas na tela Baterias.</span>';
     return `<div class="card"><h2>Matriz de gargalos</h2><p class="mu">Canto superior esquerdo = alto peso e baixo acerto (últimas 3 sessões).</p>
       <svg viewBox="0 0 600 370" role="img" aria-label="Peso por percentual de acerto">
       <rect x="50" y="30" width="${X(.75) - 50}" height="${Y(3.5) - 30}" fill="var(--bad)" opacity=".1"/>
@@ -301,13 +301,13 @@ const telas = {
       ${[1, 2, 3, 4, 5].map(p => `<text x="35" y="${Y(p) + 4}">${p}</text>`).join('')}
       <text x="315" y="366" text-anchor="middle">% de acerto</text><text x="8" y="18">peso</text>${bolas}</svg>
       <ol>${pts.map(({ n, st }) => `<li>${esc(caminho(n))} <span class="mu">peso ${n.peso} · ${pct(st.recente)}</span></li>`).join('')}</ol></div>
-      <div class="card"><h2>Tipos de erro (total)</h2>${erros}</div>`;
+      <div class="card"><h2>Motivos de erro (questões cadastradas)</h2>${erros}</div>`;
   },
 
   caderno() {
     const temas = doCaderno().sort((x, y) => caminho(x).localeCompare(caminho(y), 'pt'));
-    if (!temas.length) return filtroWiki
-      ? `<div class="card">${seletorWiki()}<p class="mu">Nenhum tema marcado com este edital.</p></div>` : vazio;
+    if (!temas.length) return filtroWiki || filtrando()
+      ? `<div class="card">${seletorWiki()}<p class="mu">Nada encontrado com estes filtros.</p></div>` : vazio;
     const n = temas.find(x => x.id === temaSel) || temas[0];
     temaSel = n.id;
     const materias = [...new Set(temas.map(t => raizDe(t).nome))].sort((x, y) => x.localeCompare(y, 'pt'));
@@ -372,10 +372,20 @@ function baixar(nome, texto, tipo) {
 let filtroWiki = '';
 let editQ = null; // questão em edição
 let abaWiki = 'artigo'; // artigo | erros | novo
+const fq = { assunto: '', motivo: '', formato: '' }; // filtros das questões
+const filtrando = () => Object.values(fq).some(Boolean);
+const casa = q => (!fq.assunto || q.assunto === fq.assunto) && (!fq.motivo || q.motivo === fq.motivo)
+  && (!fq.formato || (q.alternativas.length === 2 ? 'ce' : 'multi') === fq.formato);
+const limparFiltros = () => Object.assign(fq, { assunto: '', motivo: '', formato: '' });
 const doCaderno = () => tudo.nodes.filter(n => (!filtroWiki || n.edital_id === filtroWiki || (n.tags || []).includes(filtroWiki))
-  && !tudo.nodes.some(f => f.parent_id === n.id));
+  && !tudo.nodes.some(f => f.parent_id === n.id) && (!filtrando() || (n.questoes || []).some(casa)));
+const filtroQ = (chave, rotuloF, todos, opcoesF) => `<label>${rotuloF}<select data-fq="${chave}"><option value="">${todos}</option>${opcoesF.map(([v, t]) =>
+  `<option value="${esc(v)}" ${fq[chave] === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
 const seletorWiki = () => `<label>Filtrar por edital<select id="filtro-wiki"><option value="">Todos os editais</option>${tudo.editais.map(e =>
-  `<option value="${e.id}" ${e.id === filtroWiki ? 'selected' : ''}>${esc(e.nome)}</option>`).join('')}</select></label>`;
+  `<option value="${e.id}" ${e.id === filtroWiki ? 'selected' : ''}>${esc(e.nome)}</option>`).join('')}</select></label>
+  ${filtroQ('assunto', 'Assunto', 'Todos os assuntos', assuntos().map(t => [t, t]))}
+  ${filtroQ('motivo', 'Motivo do erro', 'Todos os motivos', MOTIVOS.map(m => [m, m]))}
+  ${filtroQ('formato', 'Tipo de questão', 'Todos os tipos', [['ce', 'Certo/Errado'], ['multi', 'Múltipla escolha']])}`;
 const raizDe = n => n.parent_id ? raizDe(tudo.nodes.find(x => x.id === n.parent_id)) : n;
 const nomesEditais = n => [n.edital_id, ...(n.tags || [])].map(id => tudo.editais.find(e => e.id === id)?.nome).filter(Boolean)
   .map(s => s.replace(/\s+/g, '_'));
@@ -390,8 +400,9 @@ const prioridade = n => {
   const erro = erros / total;
   const [nivel, ordem, cor] = erro >= .3 ? (n.peso >= 4 ? ['Crítica', 0, 'bad'] : ['Alta', 1, 'bad'])
     : erro >= .15 ? ['Média', 2, 'ac'] : ['Baixa', 3, 'ok'];
-  const tipos = Object.entries(TIPOS).map(([k, v]) => [v, ult.reduce((s, b) => s + b[k], 0)]).filter(x => x[1]).sort((a, b) => b[1] - a[1]);
-  return { nivel, ordem, cor, erro, erros, total, peso: n.peso, principal: tipos[0]?.[0] || '—' };
+  const recentes = (n.questoes || []).filter(q => !q.datas || q.datas.some(d => d >= datas[0]));
+  const comum = contarMotivos(recentes).sort((a, b) => b[1] - a[1])[0];
+  return { nivel, ordem, cor, erro, erros, total, peso: n.peso, principal: comum?.[0] || '—' };
 };
 const selo = n => { const p = prioridade(n); return p ? `<span class="tipo"><span class="quadrado" style="background:var(--${p.cor})"></span>${p.nivel}</span>` : ''; };
 const tabelaPrioridade = temas => {
@@ -512,11 +523,11 @@ const artigo = n => {
     const motivos = MOTIVOS.map(t => [t, qs.filter(q => q.motivo === t).length]).filter(x => x[1]);
     return `${cabecalho}<section class="card"><h2>Resumo dos erros</h2>
       ${motivos.length ? `<div class="row">${motivos.map(([t, c]) => `<span class="tipo">${esc(t)}: ${c}</span>`).join('')}</div>` : ''}
-      ${qs.map((q, i) => editQ === i ? `<form class="questao f-q" id="f-editar-q" data-q="${i}"><b>Editar questão ${i + 1}</b>${camposQuestao(q)}
+      ${qs.map((q, i) => !casa(q) ? '' : editQ === i ? `<form class="questao f-q" id="f-editar-q" data-q="${i}"><b>Editar questão ${i + 1}</b>${camposQuestao(q)}
       <button class="pri">Salvar alterações</button> <button type="button" data-wiki="cancelar-q">Cancelar</button></form>` : `<div class="questao" id="questao-${i}">
       <div class="row"><b>Questão ${i + 1}</b>${q.vezes > 1 ? `<span class="tipo bad">repetida ${q.vezes}x</span>` : ''}${linkID(q)}${q.motivo ? `<span class="tipo">${esc(q.motivo)}</span>` : ''}
       <button data-wiki="editar-q" data-q="${i}">Editar</button><button data-wiki="apagar-q" data-q="${i}" title="Apagar questão">✕</button></div>
-      <div class="row">${q.assunto ? `<span class="tipo">${esc(q.assunto)}</span>` : ''}</div>${outrosTemas(q, n)}${q.enunciado ? `<p>${esc(q.enunciado)}</p>` : ''}
+      <div class="row">${q.assunto ? `<span class="tipo">${esc(q.assunto)}</span>` : ''}${q.datas ? `<span class="mu">cadastrada em ${q.datas.map(br).join(', ')}</span>` : ''}</div>${outrosTemas(q, n)}${q.enunciado ? `<p>${esc(q.enunciado)}</p>` : ''}
       <p class="ok"><b>Gabarito: ${esc(q.alternativas[q.gabarito])}</b></p>
       ${q.comentario ? `<p class="comentario">${esc(q.comentario)}</p>` : ''}</div>`).join('')
       || '<p class="mu">Nenhum erro cadastrado neste tema. O cadastro é feito na tela Baterias: clique em "Registrar bateria" acima.</p>'}</section>`;
@@ -534,7 +545,7 @@ document.addEventListener('click', async e => {
   if (ver) { diaSel = ver; desenhar(); }
   if (sem) { semana = diaSel = sem; desenhar(); }
   if (t) { tab = t; desenhar(); }
-  if (acao === 'ver-erros') { temaSel = id; abaWiki = 'erros'; filtroWiki = ''; editando = false; praticando = null; tab = 'caderno'; desenhar(); }
+  if (acao === 'ver-erros') { temaSel = id; abaWiki = 'erros'; filtroWiki = ''; limparFiltros(); editando = false; praticando = null; tab = 'caderno'; desenhar(); }
   if (acao === 'registrar') {
     const no = tudo.nodes.find(x => x.id === id); // pela enciclopédia o tema pode ser de outro edital
     if (no && no.edital_id !== atual) { atual = no.edital_id; guardarEscolha(); }
@@ -551,6 +562,11 @@ document.addEventListener('click', async e => {
 document.addEventListener('change', async e => {
   if (e.target.dataset.peso) { await atualizar('nodes', e.target.dataset.peso, { peso: +e.target.value }); desenhar(); }
   if (e.target.id === 'filtro-wiki') { filtroWiki = e.target.value; temaSel = null; editando = false; praticando = null; desenhar(); }
+  if (e.target.dataset.fq) {
+    fq[e.target.dataset.fq] = e.target.value; temaSel = editQ = null; editando = false; praticando = null;
+    if (filtrando()) abaWiki = 'erros';
+    desenhar();
+  }
   if (e.target.dataset.tag) {
     const tags = tudo.nodes.find(x => x.id === temaSel).tags || [], id = e.target.dataset.tag;
     await atualizar('nodes', temaSel, { tags: e.target.checked ? [...tags, id] : tags.filter(t => t !== id) });
@@ -607,6 +623,8 @@ document.addEventListener('submit', async e => {
       const ref = idLimpo(d.ref), lista = [...(no.questoes || [])];
       const pos = ref ? lista.findIndex(q => q.ref === ref) : -1, antes = lista[pos];
       const questao = { ...antes, assunto, alternativas, gabarito, ref, motivo: d.motivo || antes?.motivo || '', comentario: d.comentario || antes?.comentario || '' };
+      // data de cada vez que o erro foi cadastrado (questões antigas não têm)
+      questao.datas = [...(antes?.datas || []), hoje()];
       if (antes) { questao.vezes = (antes.vezes || 1) + 1; lista[pos] = questao; } else lista.push(questao);
       await atualizar('nodes', no.id, { questoes: lista });
       // sem redesenhar a tela: não apaga o que estiver preenchido na bateria
@@ -633,10 +651,9 @@ document.addEventListener('submit', async e => {
       editQ = null;
     }
     if (form.id === 'f-bateria') {
-      for (const k of ['total', 'acertos', 'chutes', 'minutos', ...Object.keys(TIPOS)]) d[k] = +d[k];
+      for (const k of ['total', 'acertos', 'chutes', 'minutos']) d[k] = +d[k];
       if (d.acertos > d.total) return alert('Acertos maior que o total.');
       if (d.chutes > d.acertos) return alert('Chutes maior que os acertos.');
-      if (Object.keys(TIPOS).reduce((s, k) => s + d[k], 0) > d.total - d.acertos) return alert('Há mais erros classificados do que erros.');
       await inserir('baterias', d);
       // teve erro ou chute consciente: continua aqui para cadastrar as questões para revisão
       if (d.acertos < d.total || d.chutes) {
@@ -676,14 +693,14 @@ document.addEventListener('click', async e => {
     b.disabled = true;
     const total = Object.keys(praticando).length;
     const acertos = no.questoes.filter((x, i) => praticando[i] === x.gabarito).length;
-    await inserir('baterias', { node_id: no.id, data: hoje(), total, acertos, chutes: 0, minutos: 0, ...Object.fromEntries(Object.keys(TIPOS).map(k => [k, 0])) });
+    await inserir('baterias', { node_id: no.id, data: hoje(), total, acertos, chutes: 0, minutos: 0 });
     praticando = null;
   }
   desenhar();
 });
 document.addEventListener('click', e => {
-  const b = e.target.closest('[data-assunto]'), busca = $('#busca'); if (!b || !busca) return;
-  busca.value = legivel(b.dataset.assunto); busca.dispatchEvent(new Event('input', { bubbles: true }));
+  const b = e.target.closest('[data-assunto]'); if (!b) return;
+  fq.assunto = b.dataset.assunto; abaWiki = 'erros'; editQ = null; desenhar();
 });
 document.addEventListener('input', e => {
   if (e.target.id !== 'busca') return;
