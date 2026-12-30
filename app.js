@@ -4,6 +4,8 @@ const pct = v => v == null ? '—' : Math.round(v * 100) + '%';
 const br = d => d ? d.split('-').reverse().join('/') : '—';
 const TABS = { plano: 'Plano do dia', fila: 'O que estudar', edital: 'Edital', bateria: 'Baterias', roi: 'ROI', caderno: 'Enciclopédia', simulado: 'Simulados' };
 const TIPOS = { desconhecimento: '#desconhecimento', teoria: '#teoria', pegadinha: '#pegadinha', desatencao: '#desatenção', lei_seca: '#lei_seca' };
+// motivos de uma questão ir para revisão: os tipos de erro e o chute consciente (acertou sem saber)
+const MOTIVOS = [...Object.values(TIPOS), '#chute_consciente'];
 const tudo = { editais: [], nodes: [], baterias: [], simulados: [], agenda: [] };
 const COM_EDITAL = ['nodes', 'simulados', 'agenda'];
 let atual = null; // edital selecionado
@@ -128,6 +130,14 @@ const formExtras = () => `<details class="card"><summary>Importar atividades ext
   <textarea name="linhas" rows="6" required placeholder="30/12 | 14:00 | Questões de estatística | S01&#10;30/12 | Ler a lei seca"></textarea></label>
   <button class="pri">Importar</button></form></details>`;
 
+const formErro = () => `<div class="card"><h2>Cadastrar erro ou chute consciente</h2><p class="mu">O que for guardado aqui aparece na Enciclopédia, em "Resumo dos erros".</p>
+  <form id="f-questao"><label>Tópico<select name="node_id" required>${opcoes()}</select></label>${campo('ID da questão (opcional)', 'ref', 'type="text"')}<label>Enunciado (cole a questão inteira, com as alternativas)<textarea rows="8" name="enunciado" required></textarea></label>
+    ${botoes('Tipo', 'formato', [['ce', 'Certo/Errado'], ['multi', 'Múltipla escolha']], 'ce')}
+    <div class="so-ce">${botoes('Gabarito', 'gabarito_ce', [[0, 'Certo'], [1, 'Errado']])}</div>
+    <div class="so-multi">${botoes('Gabarito', 'gabarito', [...'ABCDE'].map((l, i) => [i, l]))}</div>
+    ${botoes('Motivo da revisão', 'motivo', MOTIVOS.map(v => [v, v]))}
+    <label>Comentário (opcional)<textarea name="comentario"></textarea></label><button class="pri">Guardar questão</button></form><div id="aviso-erro" role="status"></div></div>`;
+
 const telas = {
   plano() {
     const importador = `<div class="card"><label>Importar agenda (arquivo .json)<input type="file" id="arq-agenda" accept=".json"></label></div>`;
@@ -231,6 +241,7 @@ const telas = {
       <p class="mu">Classifique os erros:</p>
       <div class="grid">${Object.entries(TIPOS).map(([k, v]) => campo(v, k)).join('')}</div>
       <button class="pri">Salvar</button></form>
+      ${formErro()}
       <div class="card"><h2>Histórico</h2><div class="scroll"><table><tr><th>Data</th><th>Tópico</th><th>Acertos</th><th>Chutes</th><th>Min</th><th>Erros</th><th></th></tr>
       ${[...db.baterias].sort((a, b) => b.data.localeCompare(a.data)).slice(0, 30).map(b => `<tr><td>${br(b.data)}</td>
       <td>${esc(caminho(db.nodes.find(n => n.id === b.node_id)))}</td><td>${b.acertos}/${b.total}</td><td>${b.chutes}</td><td>${b.minutos}</td>
@@ -459,22 +470,15 @@ const artigo = n => {
     <button class="pri">Salvar artigo</button> <button type="button" data-wiki="cancelar">Cancelar</button></form>`;
 
   const tec = linksTEC(n);
-  const abas = [['artigo', 'Artigo'], ['erros', `Resumo dos erros (${qs.length})`], ['novo', 'Cadastrar erro']];
+  const abas = [['artigo', 'Artigo'], ['erros', `Resumo dos erros (${qs.length})`]];
   const cabecalho = `<div class="card">${topo}
     <div class="row acoes"><button data-wiki="praticar" ${qs.length ? '' : 'disabled'}>Refazer questões (${qs.length})</button>
     ${tec.map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener">Caderno TEC ${tec.length > 1 ? i + 1 : ''}</a>`).join('')}
     <button data-acao="registrar" data-id="${n.id}">Registrar bateria</button></div></div>
     <div class="row subabas">${abas.map(([k, v]) => `<button data-wiki="aba" data-aba="${k}" class="${abaWiki === k ? 'on' : ''}">${v}</button>`).join('')}</div>`;
 
-  if (abaWiki === 'novo') return `${cabecalho}<div class="card"><form id="f-questao">${campo('ID da questão (opcional)', 'ref', 'type="text"')}<label>Enunciado (cole a questão inteira, com as alternativas)<textarea rows="8" name="enunciado" required></textarea></label>
-    ${botoes('Tipo', 'formato', [['ce', 'Certo/Errado'], ['multi', 'Múltipla escolha']], 'ce')}
-    <div class="so-ce">${botoes('Gabarito', 'gabarito_ce', [[0, 'Certo'], [1, 'Errado']])}</div>
-    <div class="so-multi">${botoes('Gabarito', 'gabarito', [...'ABCDE'].map((l, i) => [i, l]))}</div>
-    ${botoes('Por que errei', 'motivo', Object.values(TIPOS).map(v => [v, v]))}
-    <label>Comentário (opcional)<textarea name="comentario"></textarea></label><button class="pri">Guardar questão</button></form></div>`;
-
   if (abaWiki === 'erros') {
-    const motivos = Object.values(TIPOS).map(t => [t, qs.filter(q => q.motivo === t).length]).filter(x => x[1]);
+    const motivos = MOTIVOS.map(t => [t, qs.filter(q => q.motivo === t).length]).filter(x => x[1]);
     return `${cabecalho}<section class="card"><h2>Resumo dos erros</h2>
       ${motivos.length ? `<div class="row">${motivos.map(([t, c]) => `<span class="tipo">${esc(t)}: ${c}</span>`).join('')}</div>` : ''}
       ${qs.map((q, i) => `<div class="questao" id="questao-${i}">
@@ -483,7 +487,7 @@ const artigo = n => {
       <p>${esc(q.enunciado)}</p>
       <p class="ok"><b>Gabarito: ${esc(q.alternativas[q.gabarito])}</b></p>
       ${q.comentario ? `<p class="mu">${esc(q.comentario)}</p>` : ''}</div>`).join('')
-      || '<p class="mu">Nenhum erro cadastrado neste tema. Use a aba "Cadastrar erro".</p>'}</section>`;
+      || '<p class="mu">Nenhum erro cadastrado neste tema. O cadastro é feito na tela Baterias: clique em "Registrar bateria" acima.</p>'}</section>`;
   }
 
   return `${cabecalho}<article class="card"><button data-wiki="editar">Editar artigo</button>
@@ -498,6 +502,7 @@ document.addEventListener('click', async e => {
   if (ver) { diaSel = ver; desenhar(); }
   if (sem) { semana = diaSel = sem; desenhar(); }
   if (t) { tab = t; desenhar(); }
+  if (acao === 'ver-erros') { temaSel = id; abaWiki = 'erros'; filtroWiki = ''; editando = false; praticando = null; tab = 'caderno'; desenhar(); }
   if (acao === 'registrar') {
     const no = tudo.nodes.find(x => x.id === id); // pela enciclopédia o tema pode ser de outro edital
     if (no && no.edital_id !== atual) { atual = no.edital_id; guardarEscolha(); }
@@ -564,11 +569,13 @@ document.addEventListener('submit', async e => {
       const alternativas = ce ? ['Certo', 'Errado'] : [...'ABCDE']; // o texto das alternativas vai no enunciado
       const marcado = ce ? d.gabarito_ce : d.gabarito, gabarito = +marcado;
       if (marcado === undefined) return alert('Clique no gabarito.');
-      const no = tudo.nodes.find(x => x.id === temaSel);
-      await atualizar('nodes', temaSel, { questoes: [...(no.questoes || []), { enunciado: d.enunciado, alternativas, gabarito, ref: d.ref.trim(), motivo: d.motivo || '', comentario: d.comentario }] });
-      abaWiki = 'erros';
-      desenhar();
-      return $('#questao-' + ((no.questoes || []).length - 1))?.scrollIntoView({ block: 'center' });
+      const no = tudo.nodes.find(x => x.id === d.node_id);
+      await atualizar('nodes', no.id, { questoes: [...(no.questoes || []), { enunciado: d.enunciado, alternativas, gabarito, ref: d.ref.trim(), motivo: d.motivo || '', comentario: d.comentario }] });
+      // sem redesenhar a tela: não apaga o que estiver preenchido na bateria
+      form.reset(); form.elements.node_id.value = no.id;
+      $('#aviso-erro').innerHTML = `<p class="ok">Questão guardada em ${esc(no.nome)} (${no.questoes.length} no tema).
+        <button type="button" class="link" data-acao="ver-erros" data-id="${no.id}">Ver na Enciclopédia</button></p>`;
+      return;
     }
     if (form.id === 'f-bateria') {
       for (const k of ['total', 'acertos', 'chutes', 'minutos', ...Object.keys(TIPOS)]) d[k] = +d[k];
@@ -576,6 +583,11 @@ document.addEventListener('submit', async e => {
       if (d.chutes > d.acertos) return alert('Chutes maior que os acertos.');
       if (Object.keys(TIPOS).reduce((s, k) => s + d[k], 0) > d.total - d.acertos) return alert('Há mais erros classificados do que erros.');
       await inserir('baterias', d);
+      // teve erro ou chute consciente: continua aqui para cadastrar as questões para revisão
+      if (d.acertos < d.total || d.chutes) {
+        alvo = d.node_id; desenhar();
+        return $('#f-questao').scrollIntoView({ block: 'start' });
+      }
       alvo = null; tab = 'fila';
     }
     if (form.id === 'f-simulado') {
@@ -627,6 +639,10 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-cmd]'); if (!b) return;
   const [cmd, valor] = b.dataset.cmd.split(':');
   $('#editor').focus(); document.execCommand(cmd, false, valor);
+});
+// o tópico escolhido na bateria vale também para o cadastro do erro
+document.addEventListener('change', e => {
+  if (e.target.name === 'node_id' && e.target.closest('#f-bateria')) $('#f-questao').elements.node_id.value = alvo = e.target.value;
 });
 document.addEventListener('change', async e => {
   if (e.target.id !== 'arq-imagem') return;
