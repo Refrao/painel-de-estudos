@@ -252,7 +252,7 @@ const telas = {
         data-busca="${esc([caminho(t), t.resumo, t.nota, t.pegadinhas].join(' ').toLowerCase())}">${esc(nomeTema(t))}
         ${temConteudo(t) ? '' : '<span class="mu">(vazio)</span>'} ${selo(t)}</button>`).join('')}</details>`).join('');
     return `<div class="wiki"><aside class="card">${seletorWiki()}<input id="busca" type="search" placeholder="Buscar na enciclopédia" aria-label="Buscar">
-      ${indice}</aside><div>${artigo(n)}</div></div>${tabelaPrioridade(temas)}
+      ${indice}</aside><div>${artigo(n)}${abaWiki === 'erros' && !editando && !praticando ? tabelaPrioridade(temas) : ''}</div></div>
       <div class="card row"><button data-acao="md">Exportar em Markdown</button></div>`;
   },
 
@@ -304,6 +304,7 @@ function baixar(nome, texto, tipo) {
 }
 // a enciclopédia é comum a todos os editais: ignora o seletor do topo e tem o próprio filtro por etiqueta
 let filtroWiki = '';
+let abaWiki = 'artigo'; // artigo | erros | novo
 const doCaderno = () => tudo.nodes.filter(n => (!filtroWiki || n.edital_id === filtroWiki || (n.tags || []).includes(filtroWiki))
   && !tudo.nodes.some(f => f.parent_id === n.id));
 const seletorWiki = () => `<label>Filtrar por edital<select id="filtro-wiki"><option value="">Todos os editais</option>${tudo.editais.map(e =>
@@ -377,26 +378,36 @@ const artigo = n => {
     <button class="pri">Salvar artigo</button> <button type="button" data-wiki="cancelar">Cancelar</button></form>`;
 
   const tec = linksTEC(n);
-  return `<article class="card">${topo}
-    <div class="row acoes"><button data-wiki="editar">Editar artigo</button>
-    <button class="pri" data-wiki="praticar" ${qs.length ? '' : 'disabled'}>Refazer questões (${qs.length})</button>
+  const abas = [['artigo', 'Artigo'], ['erros', `Resumo dos erros (${qs.length})`], ['novo', 'Cadastrar erro']];
+  const cabecalho = `<div class="card">${topo}
+    <div class="row acoes"><button data-wiki="praticar" ${qs.length ? '' : 'disabled'}>Refazer questões (${qs.length})</button>
     ${tec.map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener">Caderno TEC ${tec.length > 1 ? i + 1 : ''}</a>`).join('')}
-    <button data-acao="registrar" data-id="${n.id}">Registrar bateria</button></div>
-    ${Object.entries(SECOES).map(([k, v]) => n[k] ? `<h3 class="secao">${v}</h3>${formatar(n[k])}` : '').join('')
-      || '<p class="mu">Artigo ainda vazio. Clique em "Editar artigo" para escrever.</p>'}</article>
-    ${qs.length ? `<section class="card"><h2>Questões (${qs.length})</h2>${qs.map((q, i) => `<div class="questao" id="questao-${i}">
-      <div class="row"><b>Questão ${i + 1}</b>${q.motivo ? `<span class="tipo">${esc(q.motivo)}</span>` : ''}
-      <button data-wiki="apagar-q" data-q="${i}" title="Apagar questão">✕</button></div>
-      <p>${esc(q.enunciado)}</p>
-      <p class="ok"><b>Gabarito: ${esc(q.alternativas[q.gabarito])}</b></p>
-      ${q.comentario ? `<p class="mu">${esc(q.comentario)}</p>` : ''}</div>`).join('')}</section>` : ''}
-    <details class="card" ${qs.length ? '' : 'open'}><summary>Adicionar questão</summary>
-    <form id="f-questao"><label>Enunciado (cole a questão inteira, com as alternativas)<textarea rows="8" name="enunciado" required></textarea></label>
+    <button data-acao="registrar" data-id="${n.id}">Registrar bateria</button></div></div>
+    <div class="row subabas">${abas.map(([k, v]) => `<button data-wiki="aba" data-aba="${k}" class="${abaWiki === k ? 'on' : ''}">${v}</button>`).join('')}</div>`;
+
+  if (abaWiki === 'novo') return `${cabecalho}<div class="card"><form id="f-questao"><label>Enunciado (cole a questão inteira, com as alternativas)<textarea rows="8" name="enunciado" required></textarea></label>
     ${botoes('Tipo', 'formato', [['ce', 'Certo/Errado'], ['multi', 'Múltipla escolha']], 'ce')}
     <div class="so-ce">${botoes('Gabarito', 'gabarito_ce', [[0, 'Certo'], [1, 'Errado']])}</div>
     <div class="so-multi">${botoes('Gabarito', 'gabarito', [...'ABCDE'].map((l, i) => [i, l]))}</div>
     ${botoes('Por que errei', 'motivo', Object.values(TIPOS).map(v => [v, v]))}
-    <label>Comentário (opcional)<textarea name="comentario"></textarea></label><button class="pri">Guardar questão</button></form></details>`;
+    <label>Comentário (opcional)<textarea name="comentario"></textarea></label><button class="pri">Guardar questão</button></form></div>`;
+
+  if (abaWiki === 'erros') {
+    const motivos = Object.values(TIPOS).map(t => [t, qs.filter(q => q.motivo === t).length]).filter(x => x[1]);
+    return `${cabecalho}<section class="card"><h2>Resumo dos erros</h2>
+      ${motivos.length ? `<div class="row">${motivos.map(([t, c]) => `<span class="tipo">${esc(t)}: ${c}</span>`).join('')}</div>` : ''}
+      ${qs.map((q, i) => `<div class="questao" id="questao-${i}">
+      <div class="row"><b>Questão ${i + 1}</b>${q.motivo ? `<span class="tipo">${esc(q.motivo)}</span>` : ''}
+      <button data-wiki="apagar-q" data-q="${i}" title="Apagar questão">✕</button></div>
+      <p>${esc(q.enunciado)}</p>
+      <p class="ok"><b>Gabarito: ${esc(q.alternativas[q.gabarito])}</b></p>
+      ${q.comentario ? `<p class="mu">${esc(q.comentario)}</p>` : ''}</div>`).join('')
+      || '<p class="mu">Nenhum erro cadastrado neste tema. Use a aba "Cadastrar erro".</p>'}</section>`;
+  }
+
+  return `${cabecalho}<article class="card"><button data-wiki="editar">Editar artigo</button>
+    ${Object.entries(SECOES).map(([k, v]) => n[k] ? `<h3 class="secao">${v}</h3>${formatar(n[k])}` : '').join('')
+      || '<p class="mu">Artigo ainda vazio. Clique em "Editar artigo" para escrever.</p>'}</article>`;
 };
 const comNota = () => doCaderno().filter(n => n.resumo || n.nota || n.pegadinhas || (n.questoes || []).length).sort((a, b) => caminho(a).localeCompare(caminho(b), 'pt'));
 
@@ -464,6 +475,7 @@ document.addEventListener('submit', async e => {
       if (marcado === undefined) return alert('Clique no gabarito.');
       const no = tudo.nodes.find(x => x.id === temaSel);
       await atualizar('nodes', temaSel, { questoes: [...(no.questoes || []), { enunciado: d.enunciado, alternativas, gabarito, motivo: d.motivo || '', comentario: d.comentario }] });
+      abaWiki = 'erros';
       desenhar();
       return $('#questao-' + ((no.questoes || []).length - 1))?.scrollIntoView({ block: 'center' });
     }
@@ -489,6 +501,7 @@ document.addEventListener('click', async e => {
   const b = e.target.closest('[data-wiki]'); if (!b) return;
   const { wiki, q, alt } = b.dataset;
   const no = tudo.nodes.find(x => x.id === temaSel);
+  if (wiki === 'aba') abaWiki = b.dataset.aba;
   if (wiki === 'editar') editando = true;
   if (wiki === 'cancelar') editando = false;
   if (wiki === 'praticar') praticando = {};

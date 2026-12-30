@@ -70,3 +70,5 @@ label.tipo:has(input:checked:not(:disabled)){border-color:var(--ac);background:c
 .questao{border-top:1px solid color-mix(in srgb,currentColor 18%,transparent);padding:14px 0}
 .questao p{white-space:pre-wrap;line-height:1.6;margin:8px 0}
 .questao .row button{margin-left:auto}
+.subabas{margin:12px 0}
+.subabas button.on{background:var(--ac);color:var(--bg);border-color:var(--ac)}
