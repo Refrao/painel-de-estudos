@@ -130,8 +130,21 @@ const formExtras = () => `<details class="card"><summary>Importar atividades ext
   <textarea name="linhas" rows="6" required placeholder="30/12 | 14:00 | Questões de estatística | S01&#10;30/12 | Ler a lei seca"></textarea></label>
   <button class="pri">Importar</button></form></details>`;
 
+// padroniza o assunto em tag: minúsculas, "_" no lugar de espaços e pontuação; reaproveita a grafia de uma tag já existente
+const legivel = t => t.replace(/^#/, '').replace(/_/g, ' ');
+const chaveTag = t => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+const assuntos = () => [...new Set(tudo.nodes.flatMap(n => (n.questoes || []).map(q => q.assunto).filter(Boolean)))].sort((a, b) => a.localeCompare(b, 'pt'));
+const padronizar = texto => {
+  const chave = chaveTag(texto);
+  if (!chave) return '';
+  return assuntos().find(t => chaveTag(t) === chave)
+    || '#' + texto.normalize('NFC').toLocaleLowerCase('pt-BR').replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_+|_+$/g, '');
+};
+// cabeçalho de uma questão guardada: tag do assunto, link no TEC pelo ID e, nas antigas, o enunciado
+const questaoInfo = q => `${q.assunto ? `<span class="tipo">${esc(q.assunto)}</span>` : ''}
+  ${/^\d+$/.test(q.ref || '') ? `<a href="https://www.tecconcursos.com.br/questoes/${q.ref}" target="_blank" rel="noopener">Abrir no TEC</a>` : ''}`;
 const formErro = () => `<div class="card"><h2>Cadastrar erro ou chute consciente</h2><p class="mu">O que for guardado aqui aparece na Enciclopédia, em "Resumo dos erros".</p>
-  <form id="f-questao"><label>Tópico<select name="node_id" required>${opcoes()}</select></label>${campo('ID da questão (opcional)', 'ref', 'type="text"')}<label>Enunciado (cole a questão inteira, com as alternativas)<textarea rows="8" name="enunciado" required></textarea></label>
+  <form id="f-questao"><label>Tópico<select name="node_id" required>${opcoes()}</select></label>${campo('ID da questão (opcional)', 'ref', 'type="text"')}<label>Assunto (vira uma tag na Enciclopédia)<input name="assunto" list="assuntos" maxlength="120" required placeholder="Ex.: Semidistribuição de Solomonoff"></label><datalist id="assuntos">${assuntos().map(t => `<option value="${esc(legivel(t))}">`).join('')}</datalist>
     ${botoes('Tipo', 'formato', [['ce', 'Certo/Errado'], ['multi', 'Múltipla escolha']], 'ce')}
     <div class="so-ce">${botoes('Gabarito', 'gabarito_ce', [[0, 'Certo'], [1, 'Errado']])}</div>
     <div class="so-multi">${botoes('Gabarito', 'gabarito', [...'ABCDE'].map((l, i) => [i, l]))}</div>
@@ -286,7 +299,7 @@ const telas = {
     const temConteudo = x => (x.resumo || x.nota || x.pegadinhas || (x.questoes || []).length);
     const indice = materias.map(m => `<details ${m === raizDe(n).nome ? 'open' : ''}><summary>${esc(m)}</summary>
       ${temas.filter(t => raizDe(t).nome === m).map(t => `<button class="verbete ${t === n ? 'on' : ''}" data-nota="${t.id}"
-        data-busca="${esc([caminho(t), texto(corpo(t)), ...(t.questoes || []).map(q => q.ref || '')].join(' ').toLowerCase())}">${esc(nomeTema(t))}
+        data-busca="${esc([caminho(t), texto(corpo(t)), ...(t.questoes || []).flatMap(q => [q.ref, q.assunto, q.assunto && legivel(q.assunto)])].join(' ').toLowerCase())}">${esc(nomeTema(t))}
         ${temConteudo(t) ? '' : '<span class="mu">(vazio)</span>'} ${selo(t)}</button>`).join('')}</details>`).join('');
     return `<div class="wiki"><aside class="card">${seletorWiki()}<input id="busca" type="search" placeholder="Buscar na enciclopédia" aria-label="Buscar">
       ${indice}</aside><div>${artigo(n)}${abaWiki === 'erros' && !editando && !praticando ? tabelaPrioridade(temas) : ''}</div></div>
@@ -445,11 +458,12 @@ const artigo = n => {
   const etiquetas = tudo.editais.map(e => `<label class="row tipo"><input type="checkbox" data-tag="${e.id}"
     ${e.id === n.edital_id || (n.tags || []).includes(e.id) ? 'checked' : ''} ${e.id === n.edital_id ? 'disabled' : ''}> ${esc(e.nome)}</label>`).join(' ');
   const topo = `<div class="mu">${esc(caminho(n))}</div><h2 class="big">${esc(n.nome)}</h2>
-    <div class="row">${selo(n)} ${etiquetas}<span class="mu">último acerto ${pct(st.atual)} · próxima revisão ${br(st.proxima)}</span></div>`;
+    <div class="row">${selo(n)} ${etiquetas}<span class="mu">último acerto ${pct(st.atual)} · próxima revisão ${br(st.proxima)}</span></div>
+    <div class="row">${[...new Set(qs.map(q => q.assunto).filter(Boolean))].map(t => `<button type="button" class="tipo" data-assunto="${esc(t)}" title="Ver temas com esta tag">${esc(t)}</button>`).join('')}</div>`;
 
   if (praticando) {
     const feitas = Object.keys(praticando).length, certas = qs.filter((q, i) => praticando[i] === q.gabarito).length;
-    return `<div class="card">${topo}</div>${qs.map((q, i) => `<div class="card"><p style="white-space:pre-wrap"><b>${i + 1}.</b> ${esc(q.enunciado)}</p>
+    return `<div class="card">${topo}</div>${qs.map((q, i) => `<div class="card"><div class="row"><b>${i + 1}.</b>${questaoInfo(q)}${q.ref ? `<span class="mu">ID ${esc(q.ref)}</span>` : ''}</div>${q.enunciado ? `<p style="white-space:pre-wrap">${esc(q.enunciado)}</p>` : ''}
       ${q.alternativas.map((a, j) => {
         const marcou = i in praticando;
         const cls = !marcou ? '' : j === q.gabarito ? 'certa' : j === praticando[i] ? 'errada' : '';
@@ -484,7 +498,7 @@ const artigo = n => {
       ${qs.map((q, i) => `<div class="questao" id="questao-${i}">
       <div class="row"><b>Questão ${i + 1}</b>${q.ref ? `<span class="mu">ID ${esc(q.ref)}</span>` : ''}${q.motivo ? `<span class="tipo">${esc(q.motivo)}</span>` : ''}
       <button data-wiki="apagar-q" data-q="${i}" title="Apagar questão">✕</button></div>
-      <p>${esc(q.enunciado)}</p>
+      <div class="row">${questaoInfo(q)}</div>${q.enunciado ? `<p>${esc(q.enunciado)}</p>` : ''}
       <p class="ok"><b>Gabarito: ${esc(q.alternativas[q.gabarito])}</b></p>
       ${q.comentario ? `<p class="mu">${esc(q.comentario)}</p>` : ''}</div>`).join('')
       || '<p class="mu">Nenhum erro cadastrado neste tema. O cadastro é feito na tela Baterias: clique em "Registrar bateria" acima.</p>'}</section>`;
@@ -512,7 +526,7 @@ document.addEventListener('click', async e => {
   if (acao === 'apagar' && confirm('Apagar? Se for um nó do edital, os filhos e as baterias também serão apagados.')) { await apagar(b.dataset.t, id); desenhar(); }
   if (acao === 'md') baixar('enciclopedia.md', comNota().map(n => [`# ${caminho(n)}`, nomesEditais(n).map(t => '#' + t).join(' '),
     paraMd(corpo(n)),
-    ...(n.questoes || []).map((q, i) => `### Questão ${i + 1}${q.ref ? ` (ID ${q.ref})` : ''}\n\n${q.enunciado}\n\n${q.alternativas.map(rotulo).join('\n')}\n\nGabarito: ${letra(q.gabarito)}. ${q.motivo ? `(${q.motivo}) ` : ''}${q.comentario}`)
+    ...(n.questoes || []).map((q, i) => `### Questão ${i + 1}${q.ref ? ` (ID ${q.ref})` : ''}\n\n${[q.assunto, q.enunciado].filter(Boolean).join('\n\n')}\n\n${q.alternativas.map(rotulo).join('\n')}\n\nGabarito: ${letra(q.gabarito)}. ${q.motivo ? `(${q.motivo}) ` : ''}${q.comentario}`)
   ].join('\n\n')).join('\n\n'), 'text/markdown');
   if (acao === 'sair') { await sb.auth.signOut(); location.reload(); }
 });
@@ -566,14 +580,17 @@ document.addEventListener('submit', async e => {
     }
     if (form.id === 'f-questao') {
       const ce = d.formato === 'ce';
-      const alternativas = ce ? ['Certo', 'Errado'] : [...'ABCDE']; // o texto das alternativas vai no enunciado
+      const alternativas = ce ? ['Certo', 'Errado'] : [...'ABCDE']; // o texto da questão fica no TEC; aqui só o gabarito
       const marcado = ce ? d.gabarito_ce : d.gabarito, gabarito = +marcado;
       if (marcado === undefined) return alert('Clique no gabarito.');
+      const assunto = padronizar(d.assunto);
+      if (!assunto) return alert('Escreva o assunto.');
       const no = tudo.nodes.find(x => x.id === d.node_id);
-      await atualizar('nodes', no.id, { questoes: [...(no.questoes || []), { enunciado: d.enunciado, alternativas, gabarito, ref: d.ref.trim(), motivo: d.motivo || '', comentario: d.comentario }] });
+      await atualizar('nodes', no.id, { questoes: [...(no.questoes || []), { assunto, alternativas, gabarito, ref: d.ref.trim(), motivo: d.motivo || '', comentario: d.comentario }] });
       // sem redesenhar a tela: não apaga o que estiver preenchido na bateria
       form.reset(); form.elements.node_id.value = no.id;
-      $('#aviso-erro').innerHTML = `<p class="ok">Questão guardada em ${esc(no.nome)} (${no.questoes.length} no tema).
+      $('#assuntos').innerHTML = assuntos().map(t => `<option value="${esc(legivel(t))}">`).join('');
+      $('#aviso-erro').innerHTML = `<p class="ok">Questão guardada com a tag <b>${esc(assunto)}</b> em ${esc(no.nome)} (${no.questoes.length} no tema).
         <button type="button" class="link" data-acao="ver-erros" data-id="${no.id}">Ver na Enciclopédia</button></p>`;
       return;
     }
@@ -622,6 +639,10 @@ document.addEventListener('click', async e => {
     praticando = null;
   }
   desenhar();
+});
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-assunto]'), busca = $('#busca'); if (!b || !busca) return;
+  busca.value = legivel(b.dataset.assunto); busca.dispatchEvent(new Event('input', { bubbles: true }));
 });
 document.addEventListener('input', e => {
   if (e.target.id !== 'busca') return;
