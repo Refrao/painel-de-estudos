@@ -482,8 +482,9 @@ const artigo = n => {
   const qs = n.questoes || [];
   const nome = n.nome;
   const prox = menorData([st.proxima, ...qs.map(proximaQuestao)]);
-  const etiquetas = tudo.editais.map(e => `<label class="row"><input type="checkbox" data-tag="${e.id}"
-    ${e.id === n.edital_id || (n.tags || []).includes(e.id) ? 'checked' : ''} ${e.id === n.edital_id ? 'disabled' : ''}> ${esc(e.nome)}</label>`).join('');
+  // mesma tag dos cartões; nos outros editais, clicar liga ou desliga o tema
+  const etiquetas = tudo.editais.map(e => { const dono = e.id === n.edital_id, on = dono || (n.tags || []).includes(e.id);
+    return `<label class="tag-edital ${on ? '' : 'off'} ${dono ? '' : 'muda'}" title="${dono ? 'Edital deste tema' : on ? 'Clique para remover deste edital' : 'Clique para incluir neste edital'}"><input type="checkbox" data-tag="${e.id}" ${on ? 'checked' : ''} ${dono ? 'disabled' : ''}>${on ? '' : '+ '}${esc(tagEdital(e.id))}</label>`; }).join('');
   const trilha = caminho(n).split(' > ').slice(0, -1).concat(nome).join(' › ');
   const topo = `<div class="mu">${esc(trilha)}</div>
     <div class="titulo-tela"><h1>${esc(nome)}</h1><div class="row">

@@ -222,3 +222,6 @@ input,textarea,select{color:var(--tx)}
 .topicos tr.sit3 td:first-child{border-left-color:var(--ok)}.sit3 .situacao{color:var(--ok)}
 .selo{display:inline-block;padding:1px 8px;border-radius:6px;font-size:11px;font-weight:700;vertical-align:middle;background:var(--sel2)}
 .selo.p0,.selo.p1{background:#43242a;color:#ffa3aa}.selo.p2{color:#a9c2ff}.selo.p3{background:#203d2c;color:#7fdc9a}
+.etiquetas .tag-edital{color:var(--fg,inherit)}.etiquetas .tag-edital input{position:absolute;opacity:0;width:0;height:0;margin:0}
+.tag-edital.muda{cursor:pointer}.tag-edital.off{background:none;border:1px dashed var(--sel2);opacity:.6}
+.tag-edital.muda:focus-within{outline:2px solid #7ea2ff}
