@@ -63,3 +63,7 @@ article{line-height:1.65;overflow-wrap:anywhere}.secao{border-bottom:1px solid v
 article li{margin-left:20px}
 label.tipo{flex-direction:row;align-items:center;gap:6px;margin:0;width:auto}
 label.tipo input{width:auto;margin:0}
+fieldset.row{border:0;padding:0;margin:10px 0}
+label.tipo{cursor:pointer}
+label.tipo:has(input:checked:not(:disabled)){border-color:var(--ac);background:color-mix(in srgb,var(--ac) 18%,transparent)}
+#f-questao:has([name=formato][value=ce]:checked) .so-multi,#f-questao:has([name=formato][value=multi]:checked) .so-ce{display:none}

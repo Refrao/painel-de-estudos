@@ -339,6 +339,8 @@ const tabelaPrioridade = temas => {
 // texto simples com "## título", "- item" e **negrito**
 const formatar = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').split('\n')
   .map(l => l.startsWith('## ') ? `<h3>${l.slice(3)}</h3>` : l.startsWith('- ') ? `<li>${l.slice(2)}</li>` : l ? `<p>${l}</p>` : '').join('');
+const botoes = (titulo, nome, opcoes, marcado) => `<fieldset class="row"><legend class="mu">${titulo}</legend>${opcoes.map(([v, t]) =>
+  `<label class="row tipo"><input type="radio" name="${nome}" value="${v}" ${v === marcado ? 'checked' : ''}> ${t}</label>`).join('')}</fieldset>`;
 const SECOES = { resumo: 'Resumo do tema', nota: 'Regras de ouro', pegadinhas: 'Pegadinhas' };
 const letra = i => 'ABCDE'[i];
 const linksTEC = n => {
@@ -363,7 +365,7 @@ const artigo = n => {
         return `<button class="alt ${cls}" data-wiki="resp" data-q="${i}" data-alt="${j}" ${marcou ? 'disabled' : ''}>${letra(j)}) ${esc(a)}</button>`;
       }).join('')}
       ${i in praticando ? `<p class="${praticando[i] === q.gabarito ? 'ok' : 'bad'}">${praticando[i] === q.gabarito ? 'Acertou' : 'Errou. Gabarito: ' + letra(q.gabarito)}</p>
-        <p class="mu" style="white-space:pre-wrap">${esc(q.comentario)}</p>` : ''}</div>`).join('')}
+        <p class="mu" style="white-space:pre-wrap">${q.motivo ? `<b>${esc(q.motivo)}</b> ` : ''}${esc(q.comentario)}</p>` : ''}</div>`).join('')}
       <div class="card row"><span>${certas} de ${feitas} respondidas (${qs.length} no total)</span>
       <button class="pri" data-wiki="gravar" ${feitas ? '' : 'disabled'}>Registrar como bateria</button><button data-wiki="sair">Voltar ao artigo</button></div>`;
   }
@@ -384,9 +386,12 @@ const artigo = n => {
     <details class="card"><summary>Questões guardadas (${qs.length})</summary>
     ${qs.map((q, i) => `<div class="node"><b>${esc(q.enunciado.slice(0, 120))}</b><button data-wiki="apagar-q" data-q="${i}" title="Apagar questão">✕</button></div>`).join('')}
     <form id="f-questao"><label>Enunciado<textarea name="enunciado" required></textarea></label>
-    <label>Alternativas, uma por linha (deixe vazio para Certo/Errado)<textarea name="alternativas"></textarea></label>
-    <div class="grid">${campo('Gabarito (A a E)', 'gabarito', 'maxlength="1" required')}</div>
-    <label>Comentário: por que errei<textarea name="comentario"></textarea></label><button class="pri">Guardar questão</button></form></details>`;
+    ${botoes('Tipo', 'formato', [['ce', 'Certo/Errado'], ['multi', 'Múltipla escolha']], 'ce')}
+    <div class="so-ce">${botoes('Gabarito', 'gabarito_ce', [[0, 'Certo'], [1, 'Errado']])}</div>
+    <div class="so-multi"><label>Alternativas, uma por linha<textarea name="alternativas"></textarea></label>
+    ${botoes('Gabarito', 'gabarito', [...'ABCDE'].map((l, i) => [i, l]))}</div>
+    ${botoes('Por que errei', 'motivo', Object.values(TIPOS).map(v => [v, v]))}
+    <label>Comentário (opcional)<textarea name="comentario"></textarea></label><button class="pri">Guardar questão</button></form></details>`;
 };
 const comNota = () => doCaderno().filter(n => n.resumo || n.nota || n.pegadinhas || (n.questoes || []).length).sort((a, b) => caminho(a).localeCompare(caminho(b), 'pt'));
 
@@ -406,7 +411,7 @@ document.addEventListener('click', async e => {
   if (acao === 'apagar' && confirm('Apagar? Se for um nó do edital, os filhos e as baterias também serão apagados.')) { await apagar(b.dataset.t, id); desenhar(); }
   if (acao === 'md') baixar('enciclopedia.md', comNota().map(n => [`# ${caminho(n)}`, nomesEditais(n).map(t => '#' + t).join(' '),
     ...Object.entries(SECOES).filter(([k]) => n[k]).map(([k, v]) => `## ${v}\n\n${n[k]}`),
-    ...(n.questoes || []).map((q, i) => `### Questão ${i + 1}\n\n${q.enunciado}\n\n${q.alternativas.map((a, j) => `${letra(j)}) ${a}`).join('\n')}\n\nGabarito: ${letra(q.gabarito)}. ${q.comentario}`)
+    ...(n.questoes || []).map((q, i) => `### Questão ${i + 1}\n\n${q.enunciado}\n\n${q.alternativas.map((a, j) => `${letra(j)}) ${a}`).join('\n')}\n\nGabarito: ${letra(q.gabarito)}. ${q.motivo ? `(${q.motivo}) ` : ''}${q.comentario}`)
   ].join('\n\n')).join('\n\n'), 'text/markdown');
   if (acao === 'sair') { await sb.auth.signOut(); location.reload(); }
 });
@@ -448,13 +453,15 @@ document.addEventListener('submit', async e => {
       editando = false;
     }
     if (form.id === 'f-questao') {
-      let alternativas = d.alternativas.split('\n').map(x => x.replace(/^\s*[A-Ea-e][).]\s*/, '').trim()).filter(Boolean);
-      if (!alternativas.length) alternativas = ['Certo', 'Errado'];
-      const gabarito = 'ABCDE'.indexOf(d.gabarito.trim().toUpperCase() || '-');
+      const ce = d.formato === 'ce';
+      const alternativas = ce ? ['Certo', 'Errado']
+        : d.alternativas.split('\n').map(x => x.replace(/^\s*[A-Ea-e][).]\s*/, '').trim()).filter(Boolean);
+      const marcado = ce ? d.gabarito_ce : d.gabarito, gabarito = +marcado;
       if (alternativas.length < 2 || alternativas.length > 5) return alert('Informe de 2 a 5 alternativas.');
-      if (gabarito < 0 || gabarito >= alternativas.length) return alert('O gabarito não corresponde a uma alternativa.');
+      if (marcado === undefined) return alert('Clique no gabarito.');
+      if (gabarito >= alternativas.length) return alert('O gabarito não corresponde a uma alternativa.');
       const no = tudo.nodes.find(x => x.id === temaSel);
-      await atualizar('nodes', temaSel, { questoes: [...(no.questoes || []), { enunciado: d.enunciado, alternativas, gabarito, comentario: d.comentario }] });
+      await atualizar('nodes', temaSel, { questoes: [...(no.questoes || []), { enunciado: d.enunciado, alternativas, gabarito, motivo: d.motivo || '', comentario: d.comentario }] });
     }
     if (form.id === 'f-bateria') {
       for (const k of ['total', 'acertos', 'chutes', 'minutos', ...Object.keys(TIPOS)]) d[k] = +d[k];
