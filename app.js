@@ -134,28 +134,38 @@ const formExtras = () => `<details class="card"><summary>Importar atividades ext
 const legivel = t => t.replace(/^#/, '').replace(/_/g, ' ');
 const chaveTag = t => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 const assuntos = () => [...new Set(tudo.nodes.flatMap(n => (n.questoes || []).map(q => q.assunto).filter(Boolean)))].sort((a, b) => a.localeCompare(b, 'pt'));
+const tagDe = texto => '#' + texto.normalize('NFC').toLocaleLowerCase('pt-BR').replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_+|_+$/g, '');
 const padronizar = texto => {
   const chave = chaveTag(texto);
   if (!chave) return '';
-  return assuntos().find(t => chaveTag(t) === chave)
-    || '#' + texto.normalize('NFC').toLocaleLowerCase('pt-BR').replace(/[^\p{L}\p{N}]+/gu, '_').replace(/^_+|_+$/g, '');
+  return assuntos().find(t => chaveTag(t) === chave) || tagDe(texto);
 };
 // cabeçalho de uma questão guardada: tag do assunto, link no TEC pelo ID e, nas antigas, o enunciado
-const questaoInfo = q => `${q.assunto ? `<span class="tipo">${esc(q.assunto)}</span>` : ''}
-  ${/^\d+$/.test(q.ref || '') ? `<a href="https://www.tecconcursos.com.br/questoes/${q.ref}" target="_blank" rel="noopener">Abrir no TEC</a>` : ''}`;
+const idLimpo = ref => { const t = (ref || '').trim(); return t.match(/\/questoes\/(\d+)/)?.[1] || t.match(/^\D{0,3}(\d+)$/)?.[1] || t; };
+const linkID = q => /^\d+$/.test(idLimpo(q.ref))
+  ? `<a href="https://www.tecconcursos.com.br/questoes/${idLimpo(q.ref)}" target="_blank" rel="noopener" title="Abrir a questão no TEC">ID ${idLimpo(q.ref)} ↗</a>`
+  : q.ref ? `<span class="mu">ID ${esc(q.ref)}</span>` : '';
+const questaoInfo = q => `${q.assunto ? `<span class="tipo">${esc(q.assunto)}</span>` : ''} ${linkID(q)}`;
 // questão repetida = mesmo ID já guardado em algum tema
 const repetida = ref => ref && tudo.nodes.flatMap(n => (n.questoes || []).map((q, i) => ({ n, q, i }))).filter(x => x.q.ref === ref);
 const outrosTemas = (q, atualDele) => {
   const outros = (repetida(q.ref) || []).filter(x => x.n.id !== atualDele.id);
   return outros.length ? `<p class="mu">Também em: ${outros.map(x => `<button type="button" class="link" data-nota="${x.n.id}">${esc(x.n.nome)}</button>`).join(', ')}</p>` : '';
 };
+const camposQuestao = (q = {}) => {
+  const multi = (q.alternativas?.length || 2) > 2;
+  return `<label>ID da questão (opcional)<input name="ref" type="text" value="${esc(q.ref)}"></label>
+    <label>Assunto (vira uma tag na Enciclopédia)<input name="assunto" list="assuntos" maxlength="120" required placeholder="Ex.: Semidistribuição de Solomonoff" value="${esc(q.assunto ? legivel(q.assunto) : '')}"></label>
+    <datalist id="assuntos">${assuntos().map(t => `<option value="${esc(legivel(t))}">`).join('')}</datalist>
+    ${botoes('Tipo', 'formato', [['ce', 'Certo/Errado'], ['multi', 'Múltipla escolha']], multi ? 'multi' : 'ce')}
+    <div class="so-ce">${botoes('Gabarito', 'gabarito_ce', [[0, 'Certo'], [1, 'Errado']], multi ? undefined : q.gabarito)}</div>
+    <div class="so-multi">${botoes('Gabarito', 'gabarito', [...'ABCDE'].map((l, i) => [i, l]), multi ? q.gabarito : undefined)}</div>
+    ${botoes('Motivo da revisão', 'motivo', MOTIVOS.map(v => [v, v]), q.motivo)}
+    ${q.enunciado ? `<label>Enunciado<textarea name="enunciado" rows="5">${esc(q.enunciado)}</textarea></label>` : ''}
+    <label>Comentário (opcional)<textarea name="comentario" rows="5">${esc(q.comentario)}</textarea></label>`;
+};
 const formErro = () => `<div class="card"><h2>Cadastrar erro ou chute consciente</h2><p class="mu">O que for guardado aqui aparece na Enciclopédia, em "Resumo dos erros".</p>
-  <form id="f-questao"><label>Tópico<select name="node_id" required>${opcoes()}</select></label>${campo('ID da questão (opcional)', 'ref', 'type="text"')}<label>Assunto (vira uma tag na Enciclopédia)<input name="assunto" list="assuntos" maxlength="120" required placeholder="Ex.: Semidistribuição de Solomonoff"></label><datalist id="assuntos">${assuntos().map(t => `<option value="${esc(legivel(t))}">`).join('')}</datalist>
-    ${botoes('Tipo', 'formato', [['ce', 'Certo/Errado'], ['multi', 'Múltipla escolha']], 'ce')}
-    <div class="so-ce">${botoes('Gabarito', 'gabarito_ce', [[0, 'Certo'], [1, 'Errado']])}</div>
-    <div class="so-multi">${botoes('Gabarito', 'gabarito', [...'ABCDE'].map((l, i) => [i, l]))}</div>
-    ${botoes('Motivo da revisão', 'motivo', MOTIVOS.map(v => [v, v]))}
-    <label>Comentário (opcional)<textarea name="comentario"></textarea></label><button class="pri">Guardar questão</button></form><div id="aviso-erro" role="status"></div></div>`;
+  <form id="f-questao" class="f-q"><label>Tópico<select name="node_id" required>${opcoes()}</select></label>${camposQuestao()}<button class="pri">Guardar questão</button></form><div id="aviso-erro" role="status"></div></div>`;
 
 const telas = {
   plano() {
@@ -360,6 +370,7 @@ function baixar(nome, texto, tipo) {
 }
 // a enciclopédia é comum a todos os editais: ignora o seletor do topo e tem o próprio filtro por etiqueta
 let filtroWiki = '';
+let editQ = null; // questão em edição
 let abaWiki = 'artigo'; // artigo | erros | novo
 const doCaderno = () => tudo.nodes.filter(n => (!filtroWiki || n.edital_id === filtroWiki || (n.tags || []).includes(filtroWiki))
   && !tudo.nodes.some(f => f.parent_id === n.id));
@@ -469,14 +480,14 @@ const artigo = n => {
 
   if (praticando) {
     const feitas = Object.keys(praticando).length, certas = qs.filter((q, i) => praticando[i] === q.gabarito).length;
-    return `<div class="card">${topo}</div>${qs.map((q, i) => `<div class="card"><div class="row"><b>${i + 1}.</b>${questaoInfo(q)}${q.ref ? `<span class="mu">ID ${esc(q.ref)}</span>` : ''}</div>${q.enunciado ? `<p style="white-space:pre-wrap">${esc(q.enunciado)}</p>` : ''}
+    return `<div class="card">${topo}</div>${qs.map((q, i) => `<div class="card"><div class="row"><b>${i + 1}.</b>${questaoInfo(q)}</div>${q.enunciado ? `<p style="white-space:pre-wrap">${esc(q.enunciado)}</p>` : ''}
       ${q.alternativas.map((a, j) => {
         const marcou = i in praticando;
         const cls = !marcou ? '' : j === q.gabarito ? 'certa' : j === praticando[i] ? 'errada' : '';
         return `<button class="alt ${cls}" data-wiki="resp" data-q="${i}" data-alt="${j}" ${marcou ? 'disabled' : ''}>${rotulo(a, j)}</button>`;
       }).join('')}
       ${i in praticando ? `<p class="${praticando[i] === q.gabarito ? 'ok' : 'bad'}">${praticando[i] === q.gabarito ? 'Acertou' : 'Errou. Gabarito: ' + letra(q.gabarito)}</p>
-        <p class="mu" style="white-space:pre-wrap">${q.motivo ? `<b>${esc(q.motivo)}</b> ` : ''}${esc(q.comentario)}</p>` : ''}</div>`).join('')}
+        ${q.motivo ? `<p class="mu">${esc(q.motivo)}</p>` : ''}${q.comentario ? `<p class="comentario">${esc(q.comentario)}</p>` : ''}` : ''}</div>`).join('')}
       <div class="card row"><span>${certas} de ${feitas} respondidas (${qs.length} no total)</span>
       <button class="pri" data-wiki="gravar" ${feitas ? '' : 'disabled'}>Registrar como bateria</button><button data-wiki="sair">Voltar ao artigo</button></div>`;
   }
@@ -501,12 +512,13 @@ const artigo = n => {
     const motivos = MOTIVOS.map(t => [t, qs.filter(q => q.motivo === t).length]).filter(x => x[1]);
     return `${cabecalho}<section class="card"><h2>Resumo dos erros</h2>
       ${motivos.length ? `<div class="row">${motivos.map(([t, c]) => `<span class="tipo">${esc(t)}: ${c}</span>`).join('')}</div>` : ''}
-      ${qs.map((q, i) => `<div class="questao" id="questao-${i}">
-      <div class="row"><b>Questão ${i + 1}</b>${q.vezes > 1 ? `<span class="tipo bad">repetida ${q.vezes}x</span>` : ''}${q.ref ? `<span class="mu">ID ${esc(q.ref)}</span>` : ''}${q.motivo ? `<span class="tipo">${esc(q.motivo)}</span>` : ''}
-      <button data-wiki="apagar-q" data-q="${i}" title="Apagar questão">✕</button></div>
-      <div class="row">${questaoInfo(q)}</div>${outrosTemas(q, n)}${q.enunciado ? `<p>${esc(q.enunciado)}</p>` : ''}
+      ${qs.map((q, i) => editQ === i ? `<form class="questao f-q" id="f-editar-q" data-q="${i}"><b>Editar questão ${i + 1}</b>${camposQuestao(q)}
+      <button class="pri">Salvar alterações</button> <button type="button" data-wiki="cancelar-q">Cancelar</button></form>` : `<div class="questao" id="questao-${i}">
+      <div class="row"><b>Questão ${i + 1}</b>${q.vezes > 1 ? `<span class="tipo bad">repetida ${q.vezes}x</span>` : ''}${linkID(q)}${q.motivo ? `<span class="tipo">${esc(q.motivo)}</span>` : ''}
+      <button data-wiki="editar-q" data-q="${i}">Editar</button><button data-wiki="apagar-q" data-q="${i}" title="Apagar questão">✕</button></div>
+      <div class="row">${q.assunto ? `<span class="tipo">${esc(q.assunto)}</span>` : ''}</div>${outrosTemas(q, n)}${q.enunciado ? `<p>${esc(q.enunciado)}</p>` : ''}
       <p class="ok"><b>Gabarito: ${esc(q.alternativas[q.gabarito])}</b></p>
-      ${q.comentario ? `<p class="mu">${esc(q.comentario)}</p>` : ''}</div>`).join('')
+      ${q.comentario ? `<p class="comentario">${esc(q.comentario)}</p>` : ''}</div>`).join('')
       || '<p class="mu">Nenhum erro cadastrado neste tema. O cadastro é feito na tela Baterias: clique em "Registrar bateria" acima.</p>'}</section>`;
   }
 
@@ -518,7 +530,7 @@ const comNota = () => doCaderno().filter(n => n.resumo || n.nota || n.pegadinhas
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   const { tab: t, acao, id, ver, semana: sem, nota } = b.dataset;
-  if (nota) { temaSel = nota; editando = false; praticando = null; desenhar(); scrollTo(0, 0); }
+  if (nota) { temaSel = nota; editQ = null; editando = false; praticando = null; desenhar(); scrollTo(0, 0); }
   if (ver) { diaSel = ver; desenhar(); }
   if (sem) { semana = diaSel = sem; desenhar(); }
   if (t) { tab = t; desenhar(); }
@@ -592,7 +604,7 @@ document.addEventListener('submit', async e => {
       const assunto = padronizar(d.assunto);
       if (!assunto) return alert('Escreva o assunto.');
       const no = tudo.nodes.find(x => x.id === d.node_id);
-      const ref = d.ref.trim(), lista = [...(no.questoes || [])];
+      const ref = idLimpo(d.ref), lista = [...(no.questoes || [])];
       const pos = ref ? lista.findIndex(q => q.ref === ref) : -1, antes = lista[pos];
       const questao = { ...antes, assunto, alternativas, gabarito, ref, motivo: d.motivo || antes?.motivo || '', comentario: d.comentario || antes?.comentario || '' };
       if (antes) { questao.vezes = (antes.vezes || 1) + 1; lista[pos] = questao; } else lista.push(questao);
@@ -603,6 +615,22 @@ document.addEventListener('submit', async e => {
       $('#aviso-erro').innerHTML = `<p class="ok">${antes ? `Questão repetida (${questao.vezes}ª vez), atualizada` : 'Questão guardada'} com a tag <b>${esc(assunto)}</b> em ${esc(no.nome)} (${no.questoes.length} no tema).
         <button type="button" class="link" data-acao="ver-erros" data-id="${no.id}">Ver na Enciclopédia</button></p>`;
       return;
+    }
+    if (form.id === 'f-editar-q') {
+      const no = tudo.nodes.find(x => x.id === temaSel), pos = +form.dataset.q, antes = no.questoes[pos];
+      const ce = d.formato === 'ce', marcado = ce ? d.gabarito_ce : d.gabarito;
+      if (marcado === undefined) return alert('Clique no gabarito.');
+      // mesma tag com outra grafia: vale a correção digitada
+      const assunto = antes.assunto && chaveTag(d.assunto) === chaveTag(antes.assunto) ? tagDe(d.assunto) : padronizar(d.assunto);
+      if (!assunto) return alert('Escreva o assunto.');
+      const comum = { assunto, alternativas: ce ? ['Certo', 'Errado'] : [...'ABCDE'], gabarito: +marcado, ref: idLimpo(d.ref), comentario: d.comentario };
+      const questao = { ...antes, ...comum, motivo: d.motivo || '' };
+      if ('enunciado' in d) questao.enunciado = d.enunciado;
+      // a mesma questão (mesmo ID) em outros temas recebe o mesmo conteúdo
+      const copias = (repetida(antes.ref) || []).filter(x => x.n.id !== no.id).map(x => x.n);
+      await atualizar('nodes', no.id, { questoes: no.questoes.map((q, i) => i === pos ? questao : q) });
+      for (const n of copias) await atualizar('nodes', n.id, { questoes: n.questoes.map(q => q.ref === antes.ref ? { ...q, ...comum } : q) });
+      editQ = null;
     }
     if (form.id === 'f-bateria') {
       for (const k of ['total', 'acertos', 'chutes', 'minutos', ...Object.keys(TIPOS)]) d[k] = +d[k];
@@ -631,13 +659,16 @@ document.addEventListener('click', async e => {
   const b = e.target.closest('[data-wiki]'); if (!b) return;
   const { wiki, q, alt } = b.dataset;
   const no = tudo.nodes.find(x => x.id === temaSel);
-  if (wiki === 'aba') abaWiki = b.dataset.aba;
+  if (wiki === 'aba') { abaWiki = b.dataset.aba; editQ = null; }
+  if (wiki === 'editar-q') editQ = +q;
+  if (wiki === 'cancelar-q') editQ = null;
   if (wiki === 'editar') editando = true;
   if (wiki === 'cancelar') editando = false;
   if (wiki === 'praticar') praticando = {};
   if (wiki === 'sair') praticando = null;
   if (wiki === 'resp') praticando[q] = +alt;
   if (wiki === 'apagar-q') {
+    editQ = null;
     if (!confirm('Apagar esta questão?')) return;
     await atualizar('nodes', temaSel, { questoes: no.questoes.filter((_, i) => i !== +q) });
   }
@@ -674,7 +705,7 @@ document.addEventListener('click', e => {
 // ID já cadastrado: puxa a tag e o gabarito. O tema escolhido não muda, porque a questão pode cair em vários
 document.addEventListener('change', e => {
   if (e.target.name !== 'ref' || !e.target.closest('#f-questao')) return;
-  const form = e.target.form, achadas = repetida(e.target.value.trim());
+  const form = e.target.form, achadas = repetida(idLimpo(e.target.value));
   if (!achadas?.length) { $('#aviso-erro').innerHTML = ''; return; }
   const { n, q } = achadas.find(x => x.n.id === form.elements.node_id.value) || achadas[0];
   form.elements.assunto.value = q.assunto ? legivel(q.assunto) : '';

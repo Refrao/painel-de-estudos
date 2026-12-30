@@ -66,7 +66,7 @@ label.tipo input{width:auto;margin:0}
 fieldset.row{border:0;padding:0;margin:10px 0}
 label.tipo{cursor:pointer}
 label.tipo:has(input:checked:not(:disabled)){border-color:var(--ac);background:color-mix(in srgb,var(--ac) 18%,transparent)}
-#f-questao:has([name=formato][value=ce]:checked) .so-multi,#f-questao:has([name=formato][value=multi]:checked) .so-ce{display:none}
+.f-q:has([name=formato][value=ce]:checked) .so-multi,.f-q:has([name=formato][value=multi]:checked) .so-ce{display:none}
 .questao{border-top:1px solid color-mix(in srgb,currentColor 18%,transparent);padding:14px 0}
 .questao p{white-space:pre-wrap;line-height:1.6;margin:8px 0}
 .questao .row button{margin-left:auto}
@@ -83,3 +83,5 @@ label.botao{width:auto;margin:0;padding:8px 12px;border:1px solid color-mix(in s
 .texto li{margin-left:20px}.texto li li{margin-left:36px}
 label.row{flex-direction:row;align-items:center}
 label.row input[type=checkbox]{width:auto;margin:0}
+.comentario,.questao p.comentario{font-size:19px;line-height:1.55;color:var(--tx);border-left:4px solid var(--ac);padding-left:12px;margin:12px 0;white-space:pre-wrap}
+.questao .row button + button{margin-left:0}
