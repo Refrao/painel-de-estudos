@@ -155,6 +155,12 @@ const formExtras = () => `<details class="extras"><summary>Importar atividades e
 // questão repetida = mesmo ID já guardado em algum tema
 const repetida = ref => ref && tudo.nodes.flatMap(n => (n.questoes || []).map((q, i) => ({ n, q, i }))).filter(x => idLimpo(x.q.ref) === idLimpo(ref));
 /* ---------- plano do dia: cada evento da agenda vira uma ou mais atividades ---------- */
+// bateria registrada no dia da atividade, ou depois dele e antes da próxima atividade do mesmo caderno
+const feitaPelaBateria = (e, no) => {
+  const codigo = new RegExp(`\\b${no.nome.split(' ')[0]}\\b`);
+  const proxima = db.agenda.filter(x => x.data > e.data && !x.titulo.startsWith('Revisão BCB') && codigo.test(x.descricao)).map(x => x.data).sort()[0];
+  return db.baterias.some(b => b.node_id === no.id && b.data >= e.data && (!proxima || b.data < proxima));
+};
 const atividades = e => {
   const nos = db.nodes, achar = c => nos.find(n => n.nome.startsWith(c + ' '));
   const comLink = [...e.descricao.matchAll(/^([A-Z]\d{2}) ([^:\n]*):\s*(https?:\S+)/gm)].map(([, codigo, titulo, link]) => ({ codigo, titulo, link }));
@@ -168,7 +174,9 @@ const atividades = e => {
     const titulo = i.titulo || (no && (itens.length > 1 || e.titulo.endsWith(' – ' + nomeNo)) ? nomeNo : e.titulo.replace(/^BCB P3 – /, ''));
     const area = [e.inicio, no ? raizDe(no).nome : ''].filter(Boolean).join(' · ');
     const chave = i.codigo || String(k);
-    return { ...i, ev: e, chave, no, titulo, area, nota: codigos.length ? '' : e.descricao, feito: e.feito || (e.feitos || []).includes(chave), todas: itens.length };
+    const manual = !!(e.feito || (e.feitos || []).includes(chave));
+    const bateria = !!no && feitaPelaBateria(e, no);
+    return { ...i, ev: e, chave, no, titulo, area, nota: codigos.length ? '' : e.descricao, manual, bateria, feito: manual || bateria, todas: itens.length };
   });
 };
 // Os eventos D+1/D+7/D+30 da agenda ficam de fora: a revisão vem das baterias.
@@ -502,8 +510,8 @@ const telas = {
       <div class="corpo-tarefa"><div class="t">${esc(partesNome(n).titulo)}</div><div class="mu">${esc(raizDe(n).nome)} · ${st.proxima < hoje() ? 'revisão atrasada desde ' + br(st.proxima) : 'revisão'} · último acerto ${pct(st.atual)}</div></div>
       <button data-acao="ver-erros" data-id="${n.id}">Ver erros</button>
       <button data-acao="registrar" data-id="${n.id}">Registrar ${esc(partesNome(n).codigo)}</button></div>`;
-    const linha = t => `<div class="tarefa ${t.feito ? 'feita' : ''}"><input type="checkbox" class="caixa" data-feito="${t.ev.id}" data-chave="${esc(t.chave)}" ${t.feito ? 'checked' : ''} aria-label="Feito: ${esc(t.titulo)}">
-      <span class="faixa"></span><div class="corpo-tarefa"><div class="t">${esc(t.titulo)}</div><div class="mu">${esc(t.area)}</div>${t.nota ? `<div class="mu nota-tarefa">${links(t.nota)}</div>` : ''}</div>
+    const linha = t => `<div class="tarefa ${t.feito ? 'feita' : ''}"><input type="checkbox" class="caixa" data-feito="${t.ev.id}" data-chave="${esc(t.chave)}" ${t.feito ? 'checked' : ''} ${t.bateria ? 'disabled title="Feito: há bateria registrada"' : ''} aria-label="Feito: ${esc(t.titulo)}">
+      <span class="faixa"></span><div class="corpo-tarefa"><div class="t">${esc(t.titulo)}</div><div class="mu">${esc(t.area)}${t.bateria ? ' · feito pela bateria' : ''}</div>${t.nota ? `<div class="mu nota-tarefa">${links(t.nota)}</div>` : ''}</div>
       ${t.link ? `<a href="${esc(t.link)}" target="_blank" rel="noopener">Abrir ↗</a>` : ''}
       ${t.no ? `<button data-acao="registrar" data-id="${t.no.id}">Registrar ${esc(t.codigo)}</button>` : ''}</div>`;
     return `<div class="titulo-tela"><h1>Plano do dia</h1><div class="row">
@@ -789,7 +797,7 @@ document.addEventListener('change', async e => {
   }
   if (el.dataset.feito) {
     const ev = tudo.agenda.find(x => x.id === el.dataset.feito), todas = atividades(ev);
-    const feitos = todas.filter(t => t.chave === el.dataset.chave ? el.checked : t.feito).map(t => t.chave);
+    const feitos = todas.filter(t => t.chave === el.dataset.chave ? el.checked : t.manual).map(t => t.chave);
     await atualizar('agenda', ev.id, { feitos, feito: feitos.length === todas.length });
     desenhar();
   }
