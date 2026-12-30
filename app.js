@@ -4,43 +4,56 @@ const pct = v => v == null ? '—' : Math.round(v * 100) + '%';
 const br = d => d ? d.split('-').reverse().join('/') : '—';
 const TABS = { plano: 'Plano do dia', fila: 'O que estudar', edital: 'Edital', bateria: 'Baterias', roi: 'ROI', caderno: 'Caderno de erros', simulado: 'Simulados' };
 const TIPOS = { teoria: '#teoria', pegadinha: '#pegadinha', desatencao: '#desatenção', lei_seca: '#lei_seca' };
-let db = { nodes: [], baterias: [], simulados: [], agenda: [] };
+const tudo = { editais: [], nodes: [], baterias: [], simulados: [], agenda: [] };
+const COM_EDITAL = ['nodes', 'simulados', 'agenda'];
+let atual = null; // edital selecionado
+try { atual = localStorage.getItem('edital'); } catch {}
+const doEdital = x => x.edital_id === atual;
+// db = só o que pertence ao edital selecionado
+const db = {
+  get nodes() { return tudo.nodes.filter(doEdital); },
+  get simulados() { return tudo.simulados.filter(doEdital); },
+  get agenda() { return tudo.agenda.filter(doEdital); },
+  get baterias() { const ids = new Set(this.nodes.map(n => n.id)); return tudo.baterias.filter(b => ids.has(b.node_id)); }
+};
+const guardarEscolha = () => { try { localStorage.setItem('edital', atual); } catch {} };
 let semana = null, diaSel = null, tab = 'plano', alvo = null, timer = null, fim = 0;
 const sb = CONFIG.url && CONFIG.key ? supabase.createClient(CONFIG.url, CONFIG.key) : null;
 
 /* ---------- armazenamento ---------- */
-const salvarLocal = () => localStorage.setItem('estudos', JSON.stringify(db));
+const salvarLocal = () => localStorage.setItem('estudos', JSON.stringify(tudo));
 const checar = ({ error }) => { if (error) { alert('Erro ao salvar: ' + error.message); throw error; } };
 async function carregar() {
-  if (!sb) { try { db = { ...db, ...JSON.parse(localStorage.getItem('estudos') || '{}') }; } catch {} return; }
-  for (const t of Object.keys(db)) {
+  if (!sb) { try { Object.assign(tudo, JSON.parse(localStorage.getItem('estudos') || '{}')); } catch {} return; }
+  for (const t of Object.keys(tudo)) {
     let todos = [];
     for (let i = 0; ; i += 1000) {
       const r = await sb.from(t).select('*').order('id').range(i, i + 999);
       checar(r); todos = todos.concat(r.data);
       if (r.data.length < 1000) break;
     }
-    db[t] = todos;
+    tudo[t] = todos;
   }
 }
 async function inserir(t, linha) {
   linha.id = crypto.randomUUID();
+  if (COM_EDITAL.includes(t)) linha.edital_id = atual;
   if (sb) checar(await sb.from(t).insert(linha));
-  db[t].push(linha); if (!sb) salvarLocal();
+  tudo[t].push(linha); if (!sb) salvarLocal();
   return linha;
 }
 async function atualizar(t, id, dados) {
   if (sb) checar(await sb.from(t).update(dados).eq('id', id));
-  Object.assign(db[t].find(x => x.id === id), dados); if (!sb) salvarLocal();
+  Object.assign(tudo[t].find(x => x.id === id), dados); if (!sb) salvarLocal();
 }
 async function apagar(t, id) {
   if (sb) checar(await sb.from(t).delete().eq('id', id));
   if (t === 'nodes') {
     const fora = new Set([id]);
-    let n; do { n = fora.size; db.nodes.forEach(x => fora.has(x.parent_id) && fora.add(x.id)); } while (fora.size > n);
-    db.nodes = db.nodes.filter(x => !fora.has(x.id));
-    db.baterias = db.baterias.filter(x => !fora.has(x.node_id));
-  } else db[t] = db[t].filter(x => x.id !== id);
+    let n; do { n = fora.size; tudo.nodes.forEach(x => fora.has(x.parent_id) && fora.add(x.id)); } while (fora.size > n);
+    tudo.nodes = tudo.nodes.filter(x => !fora.has(x.id));
+    tudo.baterias = tudo.baterias.filter(x => !fora.has(x.node_id));
+  } else tudo[t] = tudo[t].filter(x => x.id !== id);
   if (!sb) salvarLocal();
 }
 
@@ -79,10 +92,10 @@ async function importarAgenda(eventos) {
   const chave = e => `${e.data}|${e.inicio || ''}|${e.titulo}`;
   const ja = new Set(db.agenda.map(chave));
   const novos = eventos.filter(e => !ja.has(chave(e))).map(e => ({
-    id: crypto.randomUUID(), data: e.data, inicio: e.inicio || '', titulo: e.titulo, descricao: e.descricao || '', feito: false
+    id: crypto.randomUUID(), edital_id: atual, data: e.data, inicio: e.inicio || '', titulo: e.titulo, descricao: e.descricao || '', feito: false
   }));
   if (sb && novos.length) checar(await sb.from('agenda').insert(novos));
-  db.agenda.push(...novos); if (!sb) salvarLocal();
+  tudo.agenda.push(...novos); if (!sb) salvarLocal();
 }
 
 const telas = {
@@ -247,6 +260,9 @@ const telas = {
 };
 
 function desenhar() {
+  $('#edital').innerHTML = `<label class="row">Edital <select id="sel-edital">${tudo.editais.map(e =>
+    `<option value="${e.id}" ${e.id === atual ? 'selected' : ''}>${esc(e.nome)}</option>`).join('')}
+    <option value="novo">+ Novo edital…</option></select></label>`;
   $('#nav').innerHTML = Object.entries(TABS).map(([k, v]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${v}</button>`).join('');
   $('#app').innerHTML = telas[tab]();
   $('#app').className = tab === 'plano' ? 'larga' : '';
@@ -289,6 +305,13 @@ document.addEventListener('change', async e => {
   if (e.target.id === 'arq-agenda') {
     try { await importarAgenda(JSON.parse(await e.target.files[0].text())); desenhar(); }
     catch (err) { alert('Não foi possível importar: ' + err.message); }
+  }
+  if (e.target.id === 'sel-edital') {
+    if (e.target.value === 'novo') {
+      const nome = prompt('Nome do novo edital (ex.: SEFAZ BA)')?.trim();
+      if (nome) atual = (await inserir('editais', { nome })).id;
+    } else atual = e.target.value;
+    guardarEscolha(); diaSel = semana = alvo = null; desenhar();
   }
   if (e.target.id === 'sel-nota') { alvo = e.target.value; desenhar(); }
 });
@@ -333,6 +356,14 @@ async function iniciar() {
     }
     $('#modo').innerHTML = '<button data-acao="sair">Sair</button>';
   } else $('#modo').innerHTML = '<span class="mu">Modo teste: dados só neste navegador</span>';
-  await carregar(); desenhar();
+  await carregar();
+  if (!tudo.editais.length) {
+    const padrao = await inserir('editais', { nome: 'Banco Central' });
+    // dados antigos do modo teste não tinham edital
+    COM_EDITAL.forEach(t => tudo[t].forEach(x => x.edital_id ||= padrao.id));
+    if (!sb) salvarLocal();
+  }
+  if (!tudo.editais.some(e => e.id === atual)) atual = (tudo.editais.find(e => e.nome === 'Banco Central') || tudo.editais[0]).id;
+  desenhar();
 }
 iniciar();

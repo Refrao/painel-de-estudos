@@ -65,3 +65,24 @@ alter table public.agenda enable row level security;
 grant select, insert, update, delete on public.agenda to authenticated;
 create policy "dono" on public.agenda for all to authenticated
   using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+
+-- Vários editais
+create table public.editais (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null default auth.uid() references auth.users on delete cascade,
+  nome text not null
+);
+alter table public.editais enable row level security;
+grant select, insert, update, delete on public.editais to authenticated;
+create policy "dono" on public.editais for all to authenticated
+  using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+insert into public.editais (user_id, nome) select id, 'Banco Central' from auth.users;
+alter table public.nodes add column edital_id uuid references public.editais on delete cascade;
+alter table public.simulados add column edital_id uuid references public.editais on delete cascade;
+alter table public.agenda add column edital_id uuid references public.editais on delete cascade;
+update public.nodes t set edital_id = e.id from public.editais e where e.user_id = t.user_id;
+update public.simulados t set edital_id = e.id from public.editais e where e.user_id = t.user_id;
+update public.agenda t set edital_id = e.id from public.editais e where e.user_id = t.user_id;
+alter table public.nodes alter column edital_id set not null;
+alter table public.simulados alter column edital_id set not null;
+alter table public.agenda alter column edital_id set not null;
