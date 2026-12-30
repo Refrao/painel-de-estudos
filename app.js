@@ -149,19 +149,33 @@ const telas = {
   },
 
   fila() {
-    const f = ordenarFila(folhas());
+    // empate no score: segue a ordem em que o tópico aparece na agenda
+    const agenda = db.agenda.filter(e => !e.titulo.startsWith('Revisão')).sort((x, y) => x.data.localeCompare(y.data));
+    const quando = n => { const c = n.nome.split(' ')[0]; return agenda.find(e => e.descricao.includes(c + ' '))?.data || '9999'; };
+    const f = ordenarFila(folhas().map(x => ({ ...x, q: quando(x.n) })).sort((x, y) => x.q.localeCompare(y.q) || caminho(x.n).localeCompare(caminho(y.n), 'pt')));
     if (!f.length) return vazio;
-    const [p, ...resto] = f;
-    const motivo = s => s.vencida ? `<span class="bad">revisão vencida em ${br(s.proxima)}</span>`
-      : !s.ultima ? 'nunca estudado' : `próxima revisão ${br(s.proxima)}`;
-    return `<div class="card"><div class="mu">Próximo bloco de 50 minutos</div>
-      <div class="big">${esc(caminho(p.n))}</div><p>${motivo(p.st)} · score ${p.st.score.toFixed(1)} · acerto ${pct(p.st.atual)}</p>
-      ${p.n.nota ? `<p class="mu" style="white-space:pre-wrap">${esc(p.n.nota)}</p>` : ''}
-      <div class="row"><button class="pri" data-acao="timer">Iniciar 50 min</button><span class="big" id="relogio"></span>
-      <button data-acao="registrar" data-id="${p.n.id}">Registrar bateria</button></div></div>
-      <div class="card"><h2>Depois</h2><div class="scroll"><table><tr><th>Tópico</th><th>Situação</th><th>Score</th><th></th></tr>
-      ${resto.slice(0, 10).map(({ n, st }) => `<tr><td>${esc(caminho(n))}</td><td>${motivo(st)}</td><td>${st.score.toFixed(1)}</td>
-      <td><button data-acao="registrar" data-id="${n.id}">Registrar</button></td></tr>`).join('')}</table></div></div>`;
+    const raiz = n => n.parent_id ? raiz(db.nodes.find(x => x.id === n.parent_id)) : n.nome;
+    const max = Math.max(...f.map(x => x.st.score));
+    const linhas = f.map(({ n, st }, i) => {
+      const [, codigo = '—', titulo = n.nome] = n.nome.match(/^([A-Z]\d{2}) (.*)$/) || [];
+      const bs = db.baterias.filter(b => b.node_id === n.id);
+      const min = bs.reduce((t, b) => t + b.minutos, 0);
+      const tipo = st.vencida ? 'Revisão' : st.ultima ? 'Questões' : 'Teoria';
+      const [prio, cor] = st.vencida ? ['Indispensável', 'bad'] : st.score >= max * .66 ? ['Indispensável', 'ok']
+        : st.score >= max * .33 ? ['Importante', 'ac'] : ['Complementar', 'mu'];
+      return `<tr><td><span class="ponto ${bs.some(b => b.data === hoje()) ? 'hoje' : ''}"></span></td>
+        <td><span class="num">${i + 1}</span></td><td>${esc(raiz(n))}</td><td><span class="tipo">${tipo}</span></td>
+        <td class="titulo"><button class="link" data-acao="registrar" data-id="${n.id}" title="Registrar bateria">${esc(titulo)}</button></td>
+        <td><span class="quadrado" style="background:var(--${cor})"></span>${prio}</td>
+        <td class="estrelas" aria-label="${n.peso} de 5">${'★'.repeat(n.peso)}<span>${'☆'.repeat(5 - n.peso)}</span></td>
+        <td>${String(min / 60 | 0).padStart(2, '0')}h ${String(min % 60).padStart(2, '0')}m</td>
+        <td>${pct(st.recente)}</td><td>${esc(codigo)}</td></tr>`;
+    }).join('');
+    return `<div class="card row"><span>Bloco de 50 min: <b>${esc(f[0].n.nome)}</b></span>
+      <button class="pri" data-acao="timer">Iniciar 50 min</button><span class="big" id="relogio"></span></div>
+      <details class="card tabela" open><summary>Principais <span class="mu">${f.length} tópicos</span></summary><div class="scroll"><table>
+      <tr><th></th><th>#</th><th>Disciplina</th><th>Tipo</th><th>Título</th><th title="Peso, taxa de erro e dias sem revisar">Prioridade</th>
+      <th title="Peso no edital">Relevância</th><th>Tempo</th><th>Desempenho</th><th>Código</th></tr>${linhas}</table></div></details>`;
   },
 
   edital() {
@@ -265,7 +279,7 @@ function desenhar() {
     <option value="novo">+ Novo edital…</option></select></label>`;
   $('#nav').innerHTML = Object.entries(TABS).map(([k, v]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${v}</button>`).join('');
   $('#app').innerHTML = telas[tab]();
-  $('#app').className = tab === 'plano' ? 'larga' : '';
+  $('#app').className = tab === 'plano' || tab === 'fila' ? 'larga' : '';
   relogio();
 }
 
