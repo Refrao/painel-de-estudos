@@ -1,0 +1,268 @@
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const pct = v => v == null ? '—' : Math.round(v * 100) + '%';
+const br = d => d ? d.split('-').reverse().join('/') : '—';
+const TABS = { fila: 'O que estudar', edital: 'Edital', bateria: 'Baterias', roi: 'ROI', caderno: 'Caderno de erros', simulado: 'Simulados' };
+const TIPOS = { teoria: '#teoria', pegadinha: '#pegadinha', desatencao: '#desatenção', lei_seca: '#lei_seca' };
+let db = { nodes: [], baterias: [], simulados: [] };
+let tab = 'fila', alvo = null, timer = null, fim = 0;
+const sb = CONFIG.url && CONFIG.key ? supabase.createClient(CONFIG.url, CONFIG.key) : null;
+
+/* ---------- armazenamento ---------- */
+const salvarLocal = () => localStorage.setItem('estudos', JSON.stringify(db));
+const checar = ({ error }) => { if (error) { alert('Erro ao salvar: ' + error.message); throw error; } };
+async function carregar() {
+  if (!sb) { try { db = { ...db, ...JSON.parse(localStorage.getItem('estudos') || '{}') }; } catch {} return; }
+  for (const t of Object.keys(db)) {
+    let todos = [];
+    for (let i = 0; ; i += 1000) {
+      const r = await sb.from(t).select('*').order('id').range(i, i + 999);
+      checar(r); todos = todos.concat(r.data);
+      if (r.data.length < 1000) break;
+    }
+    db[t] = todos;
+  }
+}
+async function inserir(t, linha) {
+  linha.id = crypto.randomUUID();
+  if (sb) checar(await sb.from(t).insert(linha));
+  db[t].push(linha); if (!sb) salvarLocal();
+  return linha;
+}
+async function atualizar(t, id, dados) {
+  if (sb) checar(await sb.from(t).update(dados).eq('id', id));
+  Object.assign(db[t].find(x => x.id === id), dados); if (!sb) salvarLocal();
+}
+async function apagar(t, id) {
+  if (sb) checar(await sb.from(t).delete().eq('id', id));
+  if (t === 'nodes') {
+    const fora = new Set([id]);
+    let n; do { n = fora.size; db.nodes.forEach(x => fora.has(x.parent_id) && fora.add(x.id)); } while (fora.size > n);
+    db.nodes = db.nodes.filter(x => !fora.has(x.id));
+    db.baterias = db.baterias.filter(x => !fora.has(x.node_id));
+  } else db[t] = db[t].filter(x => x.id !== id);
+  if (!sb) salvarLocal();
+}
+
+/* ---------- árvore ---------- */
+const filhos = id => db.nodes.filter(n => (n.parent_id || null) === id).sort((a, b) => a.nome.localeCompare(b.nome, 'pt'));
+const caminho = n => n.parent_id ? caminho(db.nodes.find(x => x.id === n.parent_id)) + ' > ' + n.nome : n.nome;
+const folhas = () => db.nodes.filter(n => !db.nodes.some(f => f.parent_id === n.id))
+  .map(n => ({ n, st: estado(n, db.baterias) }));
+const opcoes = () => folhas().sort((a, b) => caminho(a.n).localeCompare(caminho(b.n), 'pt'))
+  .map(({ n }) => `<option value="${n.id}" ${n.id === alvo ? 'selected' : ''}>${esc(caminho(n))}</option>`).join('');
+
+async function importar(texto) {
+  for (const linha of texto.split('\n')) {
+    const [rota, peso] = linha.split('|');
+    const partes = rota.split('>').map(s => s.trim()).filter(Boolean);
+    if (partes.length > 3) { alert('Máximo de 3 níveis: ' + linha); continue; }
+    let pai = null;
+    for (let i = 0; i < partes.length; i++) {
+      const p = Math.min(5, Math.max(1, parseInt(peso) || 3));
+      let no = filhos(pai).find(x => x.nome.toLowerCase() === partes[i].toLowerCase());
+      if (!no) no = await inserir('nodes', { parent_id: pai, nome: partes[i], peso: p, nota: '' });
+      else if (i === partes.length - 1 && peso) await atualizar('nodes', no.id, { peso: p });
+      pai = no.id;
+    }
+  }
+}
+
+/* ---------- telas ---------- */
+const campo = (rotulo, nome, extra = 'type="number" min="0" value="0"') =>
+  `<label>${rotulo}<input name="${nome}" ${extra}></label>`;
+const vazio = '<div class="card">Cadastre primeiro o seu edital na aba <b>Edital</b>.</div>';
+
+const telas = {
+  fila() {
+    const f = ordenarFila(folhas());
+    if (!f.length) return vazio;
+    const [p, ...resto] = f;
+    const motivo = s => s.vencida ? `<span class="bad">revisão vencida em ${br(s.proxima)}</span>`
+      : !s.ultima ? 'nunca estudado' : `próxima revisão ${br(s.proxima)}`;
+    return `<div class="card"><div class="mu">Próximo bloco de 50 minutos</div>
+      <div class="big">${esc(caminho(p.n))}</div><p>${motivo(p.st)} · score ${p.st.score.toFixed(1)} · acerto ${pct(p.st.atual)}</p>
+      ${p.n.nota ? `<p class="mu" style="white-space:pre-wrap">${esc(p.n.nota)}</p>` : ''}
+      <div class="row"><button class="pri" data-acao="timer">Iniciar 50 min</button><span class="big" id="relogio"></span>
+      <button data-acao="registrar" data-id="${p.n.id}">Registrar bateria</button></div></div>
+      <div class="card"><h2>Depois</h2><div class="scroll"><table><tr><th>Tópico</th><th>Situação</th><th>Score</th><th></th></tr>
+      ${resto.slice(0, 10).map(({ n, st }) => `<tr><td>${esc(caminho(n))}</td><td>${motivo(st)}</td><td>${st.score.toFixed(1)}</td>
+      <td><button data-acao="registrar" data-id="${n.id}">Registrar</button></td></tr>`).join('')}</table></div></div>`;
+  },
+
+  edital() {
+    const arvore = (pai, nivel) => filhos(pai).map(n => {
+      const folha = !filhos(n.id).length;
+      const st = folha && estado(n, db.baterias);
+      return `<div class="node" style="padding-left:${nivel * 20}px"><b>${esc(n.nome)}</b>
+        ${folha ? `<span class="mu">score ${st.score.toFixed(1)} · ${pct(st.atual)} · rev. ${br(st.proxima)}</span>
+        <label class="row">peso <select data-peso="${n.id}">${[1, 2, 3, 4, 5].map(i => `<option ${i === n.peso ? 'selected' : ''}>${i}</option>`).join('')}</select></label>` : ''}
+        <button data-acao="apagar" data-t="nodes" data-id="${n.id}" title="Apagar">✕</button></div>` + arvore(n.id, nivel + 1);
+    }).join('');
+    return `<form class="card" id="f-edital"><h2>Adicionar ao edital</h2>
+      <p class="mu">Um por linha: <code>Matéria &gt; Assunto &gt; Subtópico | peso (1 a 5)</code></p>
+      <textarea name="texto" required placeholder="Direito Constitucional > Direitos Fundamentais > Remédios constitucionais | 5"></textarea>
+      <button class="pri">Adicionar</button></form>
+      <div class="card"><h2>Árvore</h2>${arvore(null, 0) || '<p class="mu">Vazia.</p>'}</div>`;
+  },
+
+  bateria() {
+    if (!db.nodes.length) return vazio;
+    return `<form class="card" id="f-bateria"><h2>Registrar bateria</h2>
+      <label>Tópico<select name="node_id" required>${opcoes()}</select></label><br>
+      <div class="grid">${campo('Data', 'data', `type="date" value="${hoje()}" max="${hoje()}" required`)}
+      ${campo('Total de questões', 'total', 'type="number" min="1" required')}
+      ${campo('Acertos', 'acertos', 'type="number" min="0" required')}
+      ${campo('Dos acertos, chutes conscientes', 'chutes')}${campo('Minutos', 'minutos')}</div>
+      <p class="mu">Classifique os erros:</p>
+      <div class="grid">${Object.entries(TIPOS).map(([k, v]) => campo(v, k)).join('')}</div>
+      <button class="pri">Salvar</button></form>
+      <div class="card"><h2>Histórico</h2><div class="scroll"><table><tr><th>Data</th><th>Tópico</th><th>Acertos</th><th>Chutes</th><th>Min</th><th>Erros</th><th></th></tr>
+      ${[...db.baterias].sort((a, b) => b.data.localeCompare(a.data)).slice(0, 30).map(b => `<tr><td>${br(b.data)}</td>
+      <td>${esc(caminho(db.nodes.find(n => n.id === b.node_id)))}</td><td>${b.acertos}/${b.total}</td><td>${b.chutes}</td><td>${b.minutos}</td>
+      <td class="mu">${Object.entries(TIPOS).filter(([k]) => b[k]).map(([k, v]) => `${v} ${b[k]}`).join(' ')}</td>
+      <td><button data-acao="apagar" data-t="baterias" data-id="${b.id}">✕</button></td></tr>`).join('')}</table></div></div>`;
+  },
+
+  roi() {
+    const pts = folhas().filter(x => x.st.recente != null)
+      .sort((a, b) => b.n.peso * (1 - b.st.recente) - a.n.peso * (1 - a.st.recente));
+    if (!pts.length) return '<div class="card">Registre ao menos uma bateria para ver o gráfico.</div>';
+    const X = v => 50 + v * 530, Y = p => 330 - (p - 0.5) * 60;
+    const usados = {};
+    const bolas = pts.map(({ n, st }, i) => {
+      const k = `${Math.round(st.recente * 20)}-${n.peso}`, d = usados[k] = (usados[k] ?? -1) + 1;
+      const critico = n.peso >= 4 && st.recente < 0.75;
+      return `<g><title>${esc(caminho(n))}: ${pct(st.recente)}, peso ${n.peso}</title>
+        <circle cx="${X(st.recente) + d * 14}" cy="${Y(n.peso)}" r="10" fill="var(--${critico ? 'bad' : 'ac'})"/>
+        <text x="${X(st.recente) + d * 14}" y="${Y(n.peso) + 4}" text-anchor="middle" style="fill:var(--bg);font-size:11px">${i + 1}</text></g>`;
+    }).join('');
+    const erros = Object.entries(TIPOS).map(([k, v]) => `${v}: <b>${db.baterias.reduce((s, b) => s + b[k], 0)}</b>`).join(' · ');
+    return `<div class="card"><h2>Matriz de gargalos</h2><p class="mu">Canto superior esquerdo = alto peso e baixo acerto (últimas 3 sessões).</p>
+      <svg viewBox="0 0 600 370" role="img" aria-label="Peso por percentual de acerto">
+      <rect x="50" y="30" width="${X(.75) - 50}" height="${Y(3.5) - 30}" fill="var(--bad)" opacity=".1"/>
+      <path d="M50 30V330H580" fill="none" stroke="var(--ln)"/>
+      <path d="M${X(.75)} 30V330M50 ${Y(3.5)}H580" stroke="var(--ln)" stroke-dasharray="4"/>
+      ${[0, .25, .5, .75, 1].map(v => `<text x="${X(v)}" y="348" text-anchor="middle">${v * 100}%</text>`).join('')}
+      ${[1, 2, 3, 4, 5].map(p => `<text x="35" y="${Y(p) + 4}">${p}</text>`).join('')}
+      <text x="315" y="366" text-anchor="middle">% de acerto</text><text x="8" y="18">peso</text>${bolas}</svg>
+      <ol>${pts.map(({ n, st }) => `<li>${esc(caminho(n))} <span class="mu">peso ${n.peso} · ${pct(st.recente)}</span></li>`).join('')}</ol></div>
+      <div class="card"><h2>Tipos de erro (total)</h2>${erros}</div>`;
+  },
+
+  caderno() {
+    if (!db.nodes.length) return vazio;
+    const n = db.nodes.find(x => x.id === alvo) || folhas()[0].n;
+    alvo = n.id;
+    return `<form class="card" id="f-nota"><h2>Regra de ouro / pegadinha</h2>
+      <label>Tópico<select name="node_id" id="sel-nota">${opcoes()}</select></label>
+      <p class="mu">Uma regra por linha. Cada linha vira um cartão no Anki.</p>
+      <textarea name="nota">${esc(n.nota)}</textarea><button class="pri">Salvar nota</button></form>
+      <div class="card"><h2>Exportar</h2><div class="row"><button data-acao="md">Markdown (Obsidian)</button>
+      <button data-acao="csv">CSV (Anki)</button></div></div>`;
+  },
+
+  simulado() {
+    const linhas = [...db.simulados].sort((a, b) => b.data.localeCompare(a.data)).map(s => {
+      const total = s.certas + s.erradas + s.brancos;
+      const ini = s.ini_total ? s.ini_acertos / s.ini_total : null, f = s.fim_total ? s.fim_acertos / s.fim_total : null;
+      const dif = ini != null && f != null ? Math.round((f - ini) * 100) : null;
+      return `<tr><td>${br(s.data)}</td><td>${esc(s.nome)}</td><td><b>${+(s.certas - s.erradas * s.penalidade).toFixed(2)}</b> / ${total}</td>
+        <td>${(s.minutos / total).toFixed(1)} min</td><td>${pct(ini)} → ${pct(f)}
+        ${dif == null ? '' : `<span class="${dif <= -10 ? 'bad' : 'ok'}">(${dif > 0 ? '+' : ''}${dif} p.p.${dif <= -10 ? ', possível fadiga' : ''})</span>`}</td>
+        <td><button data-acao="apagar" data-t="simulados" data-id="${s.id}">✕</button></td></tr>`;
+    }).join('');
+    return `<form class="card" id="f-simulado"><h2>Registrar simulado</h2>
+      <div class="grid">${campo('Nome', 'nome', 'required')}${campo('Data', 'data', `type="date" value="${hoje()}" required`)}
+      ${campo('Certas', 'certas')}${campo('Erradas', 'erradas')}${campo('Em branco', 'brancos')}
+      <label>Penalidade por erro<select name="penalidade"><option value="0">Nenhuma</option><option value="1">1 erro anula 1 certa</option>
+      <option value="0.5">−0,5 por erro</option><option value="0.25">−0,25 por erro</option></select></label>
+      ${campo('Duração (min)', 'minutos', 'type="number" min="1" required')}
+      ${campo('1ª hora: acertos', 'ini_acertos')}${campo('1ª hora: questões', 'ini_total')}
+      ${campo('Última hora: acertos', 'fim_acertos')}${campo('Última hora: questões', 'fim_total')}</div>
+      <button class="pri">Salvar</button></form>
+      <div class="card"><h2>Resultados</h2><div class="scroll"><table><tr><th>Data</th><th>Simulado</th><th>Nota líquida</th><th>Por questão</th><th>1ª → última hora</th><th></th></tr>${linhas}</table></div></div>`;
+  }
+};
+
+function desenhar() {
+  $('#nav').innerHTML = Object.entries(TABS).map(([k, v]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${v}</button>`).join('');
+  $('#app').innerHTML = telas[tab]();
+  relogio();
+}
+
+/* ---------- ações ---------- */
+function relogio() {
+  const el = $('#relogio');
+  if (!el || !fim) return;
+  const s = Math.max(0, Math.round((fim - Date.now()) / 1000));
+  el.textContent = s ? `${String(s / 60 | 0).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}` : 'Bloco concluído!';
+}
+function baixar(nome, texto, tipo) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([texto], { type: tipo }));
+  a.download = nome; a.click(); URL.revokeObjectURL(a.href);
+}
+const comNota = () => db.nodes.filter(n => n.nota.trim()).sort((a, b) => caminho(a).localeCompare(caminho(b), 'pt'));
+const regras = n => n.nota.split('\n').map(s => s.trim()).filter(Boolean);
+const aspas = s => `"${s.replace(/"/g, '""')}"`;
+
+document.addEventListener('click', async e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const { tab: t, acao, id } = b.dataset;
+  if (t) { tab = t; desenhar(); }
+  if (acao === 'registrar') { alvo = id; tab = 'bateria'; desenhar(); }
+  if (acao === 'timer') { fim = Date.now() + 50 * 60000; clearInterval(timer); timer = setInterval(relogio, 1000); relogio(); }
+  if (acao === 'apagar' && confirm('Apagar? Se for um nó do edital, os filhos e as baterias também serão apagados.')) { await apagar(b.dataset.t, id); desenhar(); }
+  if (acao === 'md') baixar('caderno-de-erros.md', comNota().map(n => `## ${caminho(n)}\n\n${regras(n).map(r => '- ' + r).join('\n')}\n`).join('\n'), 'text/markdown');
+  if (acao === 'csv') baixar('anki.csv', comNota().flatMap(n => regras(n).map(r => aspas(caminho(n)) + ',' + aspas(r))).join('\n'), 'text/csv');
+  if (acao === 'sair') { await sb.auth.signOut(); location.reload(); }
+});
+document.addEventListener('change', async e => {
+  if (e.target.dataset.peso) { await atualizar('nodes', e.target.dataset.peso, { peso: +e.target.value }); desenhar(); }
+  if (e.target.id === 'sel-nota') { alvo = e.target.value; desenhar(); }
+});
+document.addEventListener('submit', async e => {
+  e.preventDefault();
+  const form = e.target, d = Object.fromEntries(new FormData(form));
+  const botao = form.querySelector('button.pri'); botao.disabled = true;
+  try {
+    if (form.id === 'f-login') {
+      const { error } = await sb.auth.signInWithPassword(d);
+      if (error) return alert('Não foi possível entrar: ' + error.message);
+      return await iniciar();
+    }
+    if (form.id === 'f-edital') await importar(d.texto);
+    if (form.id === 'f-nota') { await atualizar('nodes', d.node_id, { nota: d.nota }); alert('Nota salva.'); }
+    if (form.id === 'f-bateria') {
+      for (const k of ['total', 'acertos', 'chutes', 'minutos', ...Object.keys(TIPOS)]) d[k] = +d[k];
+      if (d.acertos > d.total) return alert('Acertos maior que o total.');
+      if (d.chutes > d.acertos) return alert('Chutes maior que os acertos.');
+      if (Object.keys(TIPOS).reduce((s, k) => s + d[k], 0) > d.total - d.acertos) return alert('Há mais erros classificados do que erros.');
+      await inserir('baterias', d);
+      alvo = null; tab = 'fila';
+    }
+    if (form.id === 'f-simulado') {
+      for (const k in d) if (k !== 'nome' && k !== 'data') d[k] = +d[k];
+      if (!(d.certas + d.erradas + d.brancos)) return alert('Informe a quantidade de questões.');
+      if (d.ini_acertos > d.ini_total || d.fim_acertos > d.fim_total) return alert('Acertos da hora maior que as questões.');
+      await inserir('simulados', d);
+    }
+    desenhar();
+  } finally { botao.disabled = false; }
+});
+
+async function iniciar() {
+  if (sb) {
+    const { data } = await sb.auth.getSession();
+    if (!data.session) {
+      $('#app').innerHTML = `<form class="card" id="f-login"><h2>Entrar</h2><div class="grid">
+        ${campo('E-mail', 'email', 'type="email" required')}${campo('Senha', 'password', 'type="password" required')}</div>
+        <button class="pri">Entrar</button></form>`;
+      return;
+    }
+    $('#modo').innerHTML = '<button data-acao="sair">Sair</button>';
+  } else $('#modo').innerHTML = '<span class="mu">Modo teste: dados só neste navegador</span>';
+  await carregar(); desenhar();
+}
+iniciar();
