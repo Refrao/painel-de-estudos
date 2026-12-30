@@ -269,7 +269,7 @@ const formatar = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').split('\n')
   .map(l => l.startsWith('## ') ? `<h3>${l.slice(3)}</h3>` : l.startsWith('- ') ? `<li>${l.slice(2)}</li>` : l ? `<p>${l}</p>` : '').join('');
 // artigo: texto livre em HTML. SECOES só serve para converter o que foi escrito no formato antigo.
 const SECOES = { resumo: 'Resumo do tema', nota: 'Regras de ouro', pegadinhas: 'Pegadinhas' };
-const PERMITIDAS = 'P DIV BR B STRONG I EM U S H2 H3 H4 UL OL LI IMG A TABLE TBODY THEAD TR TD TH BLOCKQUOTE PRE CODE SPAN SUB SUP'.split(' ');
+const PERMITIDAS = 'P DIV BR B STRONG I EM U S H2 H3 H4 UL OL LI IMG A TABLE TBODY THEAD TR TD TH BLOCKQUOTE SPAN SUB SUP'.split(' ');
 // cores que o editor oferece; qualquer outra (ex.: preto copiado de um site) é descartada
 const PALETA = [['#e8ecf3', 'Cor normal'], ['#f5c46b', 'Amarelo'], ['#7fdc9a', 'Verde'], ['#ffa3aa', 'Vermelho'], ['#93b4ff', 'Azul'], ['#c9b3ff', 'Roxo']];
 const rgb = hex => `rgb(${[1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`;
@@ -281,6 +281,17 @@ const corPermitida = el => {
 const limpar = html => {
   const doc = new DOMParser().parseFromString(html, 'text/html');
   doc.querySelectorAll('script,style,iframe,object,template,svg,math,noscript').forEach(x => x.remove());
+  // quebras do código-fonte do que foi colado viram espaço; só as de blocos <pre> são quebras de verdade
+  const textos = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT), nos = [];
+  while (textos.nextNode()) nos.push(textos.currentNode);
+  for (const t of nos) {
+    if (!t.data.includes('\n')) continue;
+    if (t.parentElement.closest('pre')) t.replaceWith(...t.data.replace(/^\n+|\n+$/g, '').split('\n').flatMap((l, i) => i ? [doc.createElement('br'), l] : [l]));
+    else if (!t.data.trim()) t.remove();
+    else t.data = t.data.replace(/\s*\n\s*/g, ' ');
+  }
+  // bloco de código vira parágrafo comum, na fonte do site e com quebra automática de linha
+  doc.querySelectorAll('pre').forEach(x => { const d = doc.createElement('div'); d.append(...x.childNodes); x.replaceWith(d); });
   [...doc.body.querySelectorAll('*')].reverse().forEach(el => {
     const cor = corPermitida(el);
     if (cor && (el.tagName === 'FONT' || el.tagName === 'SPAN')) {
@@ -995,11 +1006,17 @@ document.addEventListener('paste', e => {
   const dados = e.clipboardData, html = dados.getData('text/html'), plano = dados.getData('text/plain');
   const arquivos = [...dados.items].filter(i => i.kind === 'file' && i.type.startsWith('image/')).map(i => i.getAsFile());
   e.preventDefault();
+  const vazio = x => x && (x.nodeName === 'BR' || (!x.textContent.trim() && !x.querySelector?.('img')));
   if (html && texto(limpar(html))) {
     const semImagens = new DOMParser().parseFromString(limpar(html), 'text/html');
     semImagens.querySelectorAll('img').forEach(x => x.remove());
-    document.execCommand('insertHTML', false, semImagens.body.innerHTML);
-  } else if (plano) document.execCommand('insertText', false, plano);
+    // títulos viram parágrafo (tamanho padrão) e saem as linhas vazias do começo e do fim
+    semImagens.querySelectorAll('h2,h3,h4').forEach(x => { const d = semImagens.createElement('div'); d.append(...x.childNodes); x.replaceWith(d); });
+    const c = semImagens.body;
+    while (vazio(c.firstChild)) c.firstChild.remove();
+    while (vazio(c.lastChild)) c.lastChild.remove();
+    document.execCommand('insertHTML', false, c.innerHTML);
+  } else if (plano.trim()) document.execCommand('insertText', false, plano.replace(/\r/g, '').trim());
   else if (arquivos.length && caixa.closest('.f-q')) anexar(caixa.closest('form'), arquivos);
 });
 for (const evento of ['paste', 'drop']) document.addEventListener(evento, e => {
