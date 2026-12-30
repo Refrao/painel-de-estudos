@@ -220,4 +220,3 @@ input,textarea,select{color:var(--tx)}
 .indice summary .conta{float:right;margin-left:8px;font-weight:700}
 .total-questoes{display:flex;justify-content:space-between;gap:8px;padding:10px 12px;border-bottom:1px solid var(--ln2)}
 .topicos tr.sit3 td:first-child{border-left-color:var(--ok)}.sit3 .situacao{color:var(--ok)}
-.abrir-caderno{white-space:nowrap}

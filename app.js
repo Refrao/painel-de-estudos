@@ -2,7 +2,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const pct = v => v == null ? '—' : Math.round(v * 100) + '%';
 const br = d => d ? d.split('-').reverse().join('/') : '—';
-const TABS = { plano: 'Plano do dia', fila: 'O que estudar', edital: 'Edital', bateria: 'Baterias', roi: 'ROI', caderno: 'Enciclopédia', simulado: 'Simulados' };
+const TABS = { plano: 'Plano do dia', fila: 'Performance por tópico', edital: 'Edital', bateria: 'Baterias', roi: 'ROI', caderno: 'Enciclopédia', simulado: 'Simulados' };
 const TIPOS = { desconhecimento: '#desconhecimento', esquecimento: '#esquecimento', teoria: '#teoria', pegadinha: '#pegadinha', desatencao: '#desatenção', lei_seca: '#lei_seca' };
 // motivos de uma questão ir para revisão: os tipos de erro e o chute consciente (acertou sem saber)
 const MOTIVOS = [...Object.values(TIPOS), '#chute_consciente'];
@@ -575,12 +575,12 @@ const telas = {
       const t = planejadas.filter(a => a.no?.id === x.n.id), ult = t.filter(a => a.ev.data <= hoje()).at(-1);
       const concluido = !!ult?.feito && !(x.st.proxima && x.st.proxima <= hoje());
       const a = concluido ? ult : t.find(a => a.ev.data >= hoje() && !a.feito) || t.filter(a => !a.feito).at(-1) || t.at(-1);
-      return { concluido, data: a?.ev.data || null, link: a?.link || linksTEC(x.n)[0] || '' };
+      return { concluido, data: a?.ev.data || null };
     };
     const sit = x => x.p.concluido ? 3 : x.st.proxima && x.st.proxima < hoje() ? 0 : x.st.proxima === hoje() || hojeNos.includes(x.n.id) ? 1 : 2;
     const f = ordenarFila(folhas().map(x => ({ ...x, q: quando(x.n), p: plano(x) })).sort((x, y) => x.q.localeCompare(y.q) || caminho(x.n).localeCompare(caminho(y.n), 'pt')))
       .sort((a, b) => (a.p.data || '9999').localeCompare(b.p.data || '9999'));
-    if (!f.length) return '<h1>O que estudar</h1>' + vazio;
+    if (!f.length) return '<h1>Performance por tópico</h1>' + vazio;
     const sel = f.find(x => x.n.id === escolhido && !x.p.concluido) || f.find(x => !x.p.concluido) || f[0];
     escolhido = sel.n.id;
     const disciplinas = [...new Set(f.map(x => raizDe(x.n).nome))].sort((a, b) => a.localeCompare(b, 'pt'));
@@ -593,8 +593,7 @@ const telas = {
         <td class="titulo"><button class="link" data-acao="registrar" data-id="${n.id}" title="Registrar bateria">${esc(titulo)}</button></td>
         <td>${esc(raizDe(n).nome)}</td><td>${br(x.p.data)}</td><td class="estrelas" aria-label="${n.peso} de 5">${'★'.repeat(n.peso)}<span>${'☆'.repeat(5 - n.peso)}</span></td>
         <td>${String(min / 60 | 0).padStart(2, '0')}h ${String(min % 60).padStart(2, '0')}m</td>
-        <td>${st.ultima ? pct(st.recente) : 'Sem dados'}</td>
-        <td>${x.p.link ? `<a class="abrir-caderno" href="${esc(x.p.link)}" target="_blank" rel="noopener" data-bloco="${n.id}">Abrir caderno ↗</a>` : '<span class="mu">—</span>'}</td></tr>`;
+        <td>${st.ultima ? pct(st.recente) : 'Sem dados'}</td></tr>`;
     }).join('');
     // reforços: cadernos (temas do edital) que têm questões guardadas
     const boosts = db.nodes.filter(n => (n.questoes || []).length).map(n => ({ n,
@@ -603,7 +602,7 @@ const telas = {
     const cartao = ({ n, temas, quando: d }) => `<button class="reforco ${d && d < hoje() ? 'atrasado' : d === hoje() ? 'hoje' : ''}" data-acao="ver-erros" data-id="${n.id}">
       <strong>${esc(n.nome)}</strong><span class="mu">${temas} ${temas > 1 ? 'temas' : 'tema'} · ${n.questoes.length} ${n.questoes.length > 1 ? 'questões' : 'questão'}</span>
       <span class="quando">${!d ? 'Sem data' : d < hoje() ? 'Atrasado desde ' + dm(d) : d === hoje() ? 'Para hoje' : 'Em ' + br(d)}</span><span aria-hidden="true">›</span></button>`;
-    return `<h1>O que estudar</h1>
+    return `<h1>Performance por tópico</h1>
       <section class="foco"><div><div class="mu">${fim ? 'Bloco em andamento' : 'Próximo bloco de 50 min'}</div><div class="nome">${esc(sel.n.nome)}</div></div>
         <div class="row"><span id="relogio" role="timer">${relogioTexto()}</span>
         <button class="pri" data-acao="timer">${fim ? 'Pausar' : restante > 0 && restante < 3000 ? 'Continuar' : 'Iniciar 50 min'}</button></div></section>
@@ -614,7 +613,7 @@ const telas = {
       : `<div class="row barra-busca"><input id="busca-fila" type="search" placeholder="Buscar por título ou código" aria-label="Buscar tópico" value="${esc(buscaFila)}">
         <select id="disciplina" aria-label="Filtrar por disciplina"><option value="">Todas as disciplinas</option>${disciplinas.map(d => `<option ${d === disciplina ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select></div>
         <div class="row legenda"><span><i class="vermelho"></i>Atrasada</span><span><i class="azul"></i>Para hoje</span><span><i class="verde"></i>Concluído</span></div>
-        <section class="bloco"><div class="scroll"><table class="topicos"><tr><th>Situação</th><th>Código</th><th>Título</th><th>Disciplina</th><th>Planejado</th><th>Peso</th><th>Tempo</th><th>Desempenho</th><th></th></tr>${linhas}</table></div>
+        <section class="bloco"><div class="scroll"><table class="topicos"><tr><th>Situação</th><th>Código</th><th>Título</th><th>Disciplina</th><th>Planejado</th><th>Peso</th><th>Tempo</th><th>Desempenho</th></tr>${linhas}</table></div>
         <div class="rodape mu" id="rodape-fila"></div></section>`}`;
   },
 
@@ -1019,11 +1018,6 @@ document.addEventListener('click', e => {
   const t = e.target.closest('[data-materia]'); if (!t || grupoSel === t.dataset.materia) return;
   e.preventDefault();
   grupoSel = t.dataset.materia; irPara(); desenhar(); scrollTo(0, 0);
-});
-// abrir o caderno também coloca o tópico no bloco de 50 minutos
-document.addEventListener('click', e => {
-  const a = e.target.closest('[data-bloco]'); if (!a || a.dataset.bloco === escolhido) return;
-  pararRelogio(); restante = 3000; escolhido = a.dataset.bloco; setTimeout(desenhar);
 });
 document.addEventListener('input', e => {
   const el = e.target;
