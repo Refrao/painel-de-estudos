@@ -143,6 +143,8 @@ const padronizar = texto => {
 // cabeçalho de uma questão guardada: tag do assunto, link no TEC pelo ID e, nas antigas, o enunciado
 const questaoInfo = q => `${q.assunto ? `<span class="tipo">${esc(q.assunto)}</span>` : ''}
   ${/^\d+$/.test(q.ref || '') ? `<a href="https://www.tecconcursos.com.br/questoes/${q.ref}" target="_blank" rel="noopener">Abrir no TEC</a>` : ''}`;
+// questão repetida = mesmo ID já guardado em algum tema
+const repetida = ref => ref && tudo.nodes.flatMap(n => (n.questoes || []).map((q, i) => ({ n, q, i }))).filter(x => x.q.ref === ref);
 const formErro = () => `<div class="card"><h2>Cadastrar erro ou chute consciente</h2><p class="mu">O que for guardado aqui aparece na Enciclopédia, em "Resumo dos erros".</p>
   <form id="f-questao"><label>Tópico<select name="node_id" required>${opcoes()}</select></label>${campo('ID da questão (opcional)', 'ref', 'type="text"')}<label>Assunto (vira uma tag na Enciclopédia)<input name="assunto" list="assuntos" maxlength="120" required placeholder="Ex.: Semidistribuição de Solomonoff"></label><datalist id="assuntos">${assuntos().map(t => `<option value="${esc(legivel(t))}">`).join('')}</datalist>
     ${botoes('Tipo', 'formato', [['ce', 'Certo/Errado'], ['multi', 'Múltipla escolha']], 'ce')}
@@ -496,7 +498,7 @@ const artigo = n => {
     return `${cabecalho}<section class="card"><h2>Resumo dos erros</h2>
       ${motivos.length ? `<div class="row">${motivos.map(([t, c]) => `<span class="tipo">${esc(t)}: ${c}</span>`).join('')}</div>` : ''}
       ${qs.map((q, i) => `<div class="questao" id="questao-${i}">
-      <div class="row"><b>Questão ${i + 1}</b>${q.ref ? `<span class="mu">ID ${esc(q.ref)}</span>` : ''}${q.motivo ? `<span class="tipo">${esc(q.motivo)}</span>` : ''}
+      <div class="row"><b>Questão ${i + 1}</b>${q.vezes > 1 ? `<span class="tipo bad">repetida ${q.vezes}x</span>` : ''}${q.ref ? `<span class="mu">ID ${esc(q.ref)}</span>` : ''}${q.motivo ? `<span class="tipo">${esc(q.motivo)}</span>` : ''}
       <button data-wiki="apagar-q" data-q="${i}" title="Apagar questão">✕</button></div>
       <div class="row">${questaoInfo(q)}</div>${q.enunciado ? `<p>${esc(q.enunciado)}</p>` : ''}
       <p class="ok"><b>Gabarito: ${esc(q.alternativas[q.gabarito])}</b></p>
@@ -586,11 +588,15 @@ document.addEventListener('submit', async e => {
       const assunto = padronizar(d.assunto);
       if (!assunto) return alert('Escreva o assunto.');
       const no = tudo.nodes.find(x => x.id === d.node_id);
-      await atualizar('nodes', no.id, { questoes: [...(no.questoes || []), { assunto, alternativas, gabarito, ref: d.ref.trim(), motivo: d.motivo || '', comentario: d.comentario }] });
+      const ref = d.ref.trim(), lista = [...(no.questoes || [])];
+      const pos = ref ? lista.findIndex(q => q.ref === ref) : -1, antes = lista[pos];
+      const questao = { ...antes, assunto, alternativas, gabarito, ref, motivo: d.motivo || antes?.motivo || '', comentario: d.comentario || antes?.comentario || '' };
+      if (antes) { questao.vezes = (antes.vezes || 1) + 1; lista[pos] = questao; } else lista.push(questao);
+      await atualizar('nodes', no.id, { questoes: lista });
       // sem redesenhar a tela: não apaga o que estiver preenchido na bateria
       form.reset(); form.elements.node_id.value = no.id;
       $('#assuntos').innerHTML = assuntos().map(t => `<option value="${esc(legivel(t))}">`).join('');
-      $('#aviso-erro').innerHTML = `<p class="ok">Questão guardada com a tag <b>${esc(assunto)}</b> em ${esc(no.nome)} (${no.questoes.length} no tema).
+      $('#aviso-erro').innerHTML = `<p class="ok">${antes ? `Questão repetida (${questao.vezes}ª vez), atualizada` : 'Questão guardada'} com a tag <b>${esc(assunto)}</b> em ${esc(no.nome)} (${no.questoes.length} no tema).
         <button type="button" class="link" data-acao="ver-erros" data-id="${no.id}">Ver na Enciclopédia</button></p>`;
       return;
     }
@@ -661,6 +667,20 @@ document.addEventListener('click', e => {
   const [cmd, valor] = b.dataset.cmd.split(':');
   $('#editor').focus(); document.execCommand(cmd, false, valor);
 });
+// ID já cadastrado: puxa a tag, o gabarito e o tema
+document.addEventListener('change', e => {
+  if (e.target.name !== 'ref' || !e.target.closest('#f-questao')) return;
+  const form = e.target.form, achadas = repetida(e.target.value.trim());
+  if (!achadas?.length) { $('#aviso-erro').innerHTML = ''; return; }
+  const { n, q } = achadas.find(x => x.n.id === form.elements.node_id.value) || achadas[0];
+  if ([...form.elements.node_id.options].some(o => o.value === n.id)) form.elements.node_id.value = n.id;
+  form.elements.assunto.value = q.assunto ? legivel(q.assunto) : '';
+  form.elements.formato.value = q.alternativas.length === 2 ? 'ce' : 'multi';
+  form.elements[q.alternativas.length === 2 ? 'gabarito_ce' : 'gabarito'].value = String(q.gabarito);
+  form.elements.comentario.value = q.comentario || '';
+  $('#aviso-erro').innerHTML = `<p class="bad">Questão repetida: já está em ${esc(n.nome)}${q.motivo ? ` (${esc(q.motivo)})` : ''}. Os dados foram preenchidos; escolha o motivo desta vez e guarde.</p>`;
+});
+
 // o tópico escolhido na bateria vale também para o cadastro do erro
 document.addEventListener('change', e => {
   if (e.target.name === 'node_id' && e.target.closest('#f-bateria')) $('#f-questao').elements.node_id.value = alvo = e.target.value;
