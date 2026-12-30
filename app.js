@@ -399,10 +399,8 @@ const artigo = n => {
   const etiquetas = tudo.editais.map(e => `<label class="row"><input type="checkbox" data-tag="${e.id}"
     ${e.id === n.edital_id || (n.tags || []).includes(e.id) ? 'checked' : ''} ${e.id === n.edital_id ? 'disabled' : ''}> ${esc(e.nome)}</label>`).join('');
   const trilha = caminho(n).split(' > ').slice(0, -1).concat(nome).join(' › ');
-  const tec = linksTEC(n);
   const topo = `<div class="mu">${esc(trilha)}</div>
     <div class="titulo-tela"><h1>${esc(nome)}</h1><div class="row">
-      ${tec.map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener">Caderno TEC ${tec.length > 1 ? i + 1 : ''} ↗</a>`).join('')}
       <button data-acao="registrar" data-id="${n.id}">Registrar bateria</button>
       <button class="pri" data-wiki="praticar" ${qs.length ? '' : 'disabled'}>Refazer questões (${qs.length})</button></div></div>
     <div class="row etiquetas">${etiquetas}<span>Último acerto: ${pct(st.atual)}</span><span>Próxima revisão: ${br(prox)}</span></div>`;
