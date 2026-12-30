@@ -5,7 +5,7 @@ const br = d => d ? d.split('-').reverse().join('/') : '—';
 const TABS = { plano: 'Plano do dia', fila: 'O que estudar', edital: 'Edital', bateria: 'Baterias', roi: 'ROI', caderno: 'Caderno de erros', simulado: 'Simulados' };
 const TIPOS = { teoria: '#teoria', pegadinha: '#pegadinha', desatencao: '#desatenção', lei_seca: '#lei_seca' };
 let db = { nodes: [], baterias: [], simulados: [], agenda: [] };
-let diaSel = null, tab = 'plano', alvo = null, timer = null, fim = 0;
+let semana = null, diaSel = null, tab = 'plano', alvo = null, timer = null, fim = 0;
 const sb = CONFIG.url && CONFIG.key ? supabase.createClient(CONFIG.url, CONFIG.key) : null;
 
 /* ---------- armazenamento ---------- */
@@ -92,11 +92,32 @@ const telas = {
     if (!datas.length) return importador;
     const dia = diaSel || datas.find(d => d >= hoje()) || datas.at(-1);
     diaSel = dia;
-    const i = datas.indexOf(dia);
+    const inicio = semana || (datas.some(d => d >= hoje() && d < somaDias(hoje(), 7)) ? hoje() : dia);
+    semana = inicio;
+    const dias7 = [...Array(7)].map((_, i) => somaDias(inicio, i));
     const eventos = db.agenda.filter(e => e.data === dia).sort((a, b) => a.inicio.localeCompare(b.inicio) || a.titulo.localeCompare(b.titulo));
-    return `<div class="card row"><button data-dia="${datas[i - 1] || ''}" ${i > 0 ? '' : 'disabled'}>← anterior</button>
-      <input type="date" id="sel-dia" value="${dia}"><button data-dia="${datas[i + 1] || ''}" ${i < datas.length - 1 ? '' : 'disabled'}>próximo →</button>
-      <span class="mu">${dia === hoje() ? 'hoje' : dia > hoje() ? 'próximo dia do plano: ' + br(dia) : br(dia)}</span></div>
+    const revisao = e => e.titulo.startsWith('Revisão BCB');
+    const itens = e => revisao(e)
+      ? e.descricao.split('\n').map(l => l.match(/^(D\+\d+) · (\w\d\d)/)).filter(Boolean).map(m => `${m[2]} ${m[1]}`)
+      : e.titulo.replace(/^BCB P3 – /, '').split(' + ').map(t => (e.inicio ? e.inicio + ' ' : '') + t);
+    const semanaDe = d => new Date(d + 'T12:00').toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '');
+    const colunas = dias7.map(d => {
+      const doDia = db.agenda.filter(e => e.data === d).sort((a, b) => a.inicio.localeCompare(b.inicio));
+      const feitos = doDia.filter(e => e.feito).length;
+      const celula = lista => lista.length
+        ? `<span class="cel">${lista.flatMap(e => itens(e).map(t => `<span class="chip ${e.feito ? 'feito' : ''} ${revisao(e) ? 'rev' : ''}">${esc(t)}</span>`)).join('')}</span>`
+        : '<span class="cel vazia"></span>';
+      return `<button class="dia ${d === dia ? 'sel' : ''}" data-ver="${d}" aria-label="Ver ${br(d)}">
+        <span class="topo"><span>${d === hoje() ? 'Hoje' : semanaDe(d)}</span><span>${br(d).slice(0, 5)}</span></span>
+        <span class="topo"><span class="barra"><i style="width:${doDia.length ? feitos / doDia.length * 100 : 0}%"></i></span><span>${feitos}/${doDia.length}</span></span>
+        ${celula(doDia.filter(e => !revisao(e)))}${celula(doDia.filter(revisao))}</button>`;
+    }).join('');
+    return `<div class="card row"><button data-semana="${somaDias(inicio, -7)}">← semana</button>
+      <button data-semana="${hoje()}">Hoje</button><button data-semana="${datas.find(d => d >= hoje()) || datas.at(-1)}">Próximo do plano</button>
+      <button data-semana="${somaDias(inicio, 7)}">semana →</button><input type="date" id="sel-dia" value="${dia}" aria-label="Ir para a data">
+      <span class="mu">Azul = estudo · verde = revisão</span></div>
+      <div class="scroll"><div class="agenda">${colunas}</div></div>
+      <h2>${br(dia)}</h2>
       ${eventos.length ? '' : '<div class="card">Nada planejado nesta data.</div>'}
       ${eventos.map(e => {
         const codigos = [...new Set(e.descricao.match(/\b[PIRLBGESAMQD]\d{2}\b/g) || [])];
@@ -222,6 +243,7 @@ const telas = {
 function desenhar() {
   $('#nav').innerHTML = Object.entries(TABS).map(([k, v]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${v}</button>`).join('');
   $('#app').innerHTML = telas[tab]();
+  $('#app').className = tab === 'plano' ? 'larga' : '';
   relogio();
 }
 
@@ -243,8 +265,9 @@ const aspas = s => `"${s.replace(/"/g, '""')}"`;
 
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
-  const { tab: t, acao, id, dia } = b.dataset;
-  if (dia) { diaSel = dia; desenhar(); }
+  const { tab: t, acao, id, ver, semana: sem } = b.dataset;
+  if (ver) { diaSel = ver; desenhar(); }
+  if (sem) { semana = diaSel = sem; desenhar(); }
   if (t) { tab = t; desenhar(); }
   if (acao === 'registrar') { alvo = id; tab = 'bateria'; desenhar(); }
   if (acao === 'timer') { fim = Date.now() + 50 * 60000; clearInterval(timer); timer = setInterval(relogio, 1000); relogio(); }
@@ -255,8 +278,8 @@ document.addEventListener('click', async e => {
 });
 document.addEventListener('change', async e => {
   if (e.target.dataset.peso) { await atualizar('nodes', e.target.dataset.peso, { peso: +e.target.value }); desenhar(); }
-  if (e.target.dataset.feito) await atualizar('agenda', e.target.dataset.feito, { feito: e.target.checked });
-  if (e.target.id === 'sel-dia' && e.target.value) { diaSel = e.target.value; desenhar(); }
+  if (e.target.dataset.feito) { await atualizar('agenda', e.target.dataset.feito, { feito: e.target.checked }); desenhar(); }
+  if (e.target.id === 'sel-dia' && e.target.value) { semana = diaSel = e.target.value; desenhar(); }
   if (e.target.id === 'arq-agenda') {
     try { await importarAgenda(JSON.parse(await e.target.files[0].text())); desenhar(); }
     catch (err) { alert('Não foi possível importar: ' + err.message); }
