@@ -452,6 +452,13 @@ const gruposAssunto = visiveis => [...new Set(visiveis.map(x => x.q.assunto || '
     ${a ? `<button class="ver-artigo" data-wiki="artigo-tag" data-g="${esc(a)}">${artigoDe(a) ? 'Artigo' : '+ Artigo'}</button>` : ''}</div>
     ${fechados.has(a) ? '' : itens.map(x => cartaoQuestao(x.q, x.i, x.n)).join('')}</section>`).join('');
 
+// a questão que está em vários cadernos conta uma vez só
+const unicas = nodes => {
+  const lista = [];
+  nodes.forEach(n => (n.questoes || []).forEach((q, i) => { if (!lista.some(x => mesma(x.q, q))) lista.push({ q, i, n }); }));
+  return lista.filter(x => casa(x.q) && doEditalFiltrado(x.q, x.n));
+};
+
 // todas as questões de uma matéria; a que está em vários cadernos aparece uma vez
 const materia = (nome, temas) => {
   const todas = [];
@@ -691,7 +698,7 @@ const telas = {
     temaSel = n.id;
     const materias = [...new Set(temas.map(t => raizDe(t).nome))].sort((x, y) => x.localeCompare(y, 'pt'));
     const nomeTema = x => caminho(x).split(' > ').slice(1).join(' › ') || x.nome;
-    const indice = materias.map(m => `<details ${m === (grupoSel || raizDe(n).nome) ? 'open' : ''}><summary data-materia="${esc(m)}" class="${m === grupoSel ? 'on' : ''}" title="Ver todas as questões de ${esc(m)}">${esc(m)}</summary>
+    const indice = materias.map(m => `<details ${m === (grupoSel || raizDe(n).nome) ? 'open' : ''}><summary data-materia="${esc(m)}" class="${m === grupoSel ? 'on' : ''}" title="Ver todas as questões de ${esc(m)}">${esc(m)}<span class="conta">${unicas(temas.filter(t => raizDe(t).nome === m)).length || ''}</span></summary>
       ${temas.filter(t => raizDe(t).nome === m).map(t => {
         const c = (t.questoes || []).length, tem = c || t.resumo || t.nota || t.pegadinhas;
         return `<button class="verbete ${t === n && !grupoSel ? 'on' : ''} ${tem ? 'tem' : ''}" data-nota="${t.id}"
@@ -699,7 +706,8 @@ const telas = {
       }).join('')}</details>`).join('');
     return `<div class="wiki"><div class="principal">${artigoTag ? paginaArtigo(artigoTag) : grupoSel ? materia(grupoSel, temas) : artigo(n)}</div>
       <aside aria-label="Filtros e tópicos"><input id="busca" type="search" placeholder="Buscar na enciclopédia" aria-label="Buscar na enciclopédia">
-      ${filtrosWiki()}<nav class="indice" aria-label="Tópicos">${indice}</nav><button class="link mu" data-acao="md">Exportar em Markdown</button></aside></div>`;
+      ${filtrosWiki()}<div class="total-questoes"><span>Questões cadastradas</span><b>${unicas(temas).length}</b></div>
+      <nav class="indice" aria-label="Tópicos">${indice}</nav><button class="link mu" data-acao="md">Exportar em Markdown</button></aside></div>`;
   },
 
   simulado() {
