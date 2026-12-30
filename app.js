@@ -99,8 +99,8 @@ const padronizar = texto => {
 // cabeçalho de uma questão guardada: tag do assunto, link no TEC pelo ID e, nas antigas, o enunciado
 const idLimpo = ref => { const t = (ref || '').trim(); return t.match(/\/questoes\/(\d+)/)?.[1] || t.match(/^\D{0,3}(\d+)$/)?.[1] || t; };
 const linkID = q => /^\d+$/.test(idLimpo(q.ref))
-  ? `<a href="https://www.tecconcursos.com.br/questoes/${idLimpo(q.ref)}" target="_blank" rel="noopener" title="Abrir a questão no TEC">ID ${idLimpo(q.ref)} ↗</a>`
-  : q.ref ? `<span class="mu">ID ${esc(q.ref)}</span>` : '';
+  ? `<a href="https://www.tecconcursos.com.br/questoes/${idLimpo(q.ref)}" target="_blank" rel="noopener" title="Abrir a questão no TEC">#${idLimpo(q.ref)} ↗</a>`
+  : q.ref ? `<span class="mu">#${esc(idLimpo(q.ref))}</span>` : '';
 
 const campo = (rotulo, nome, extra = 'type="number" min="0" value="0"') =>
   `<label>${rotulo}<input name="${nome}" ${extra}></label>`;
@@ -359,9 +359,24 @@ const linksTEC = n => {
 };
 const menorData = datas => datas.filter(Boolean).sort()[0] || null;
 
+// a mesma questão em cadernos diferentes: mesmo ID do TEC ou, sem ID, o mesmo identificador interno
+const mesma = (a, b) => b.ref ? idLimpo(a.ref) === idLimpo(b.ref) : !!b.uid && a.uid === b.uid;
+let cadernosEdit = []; // cadernos marcados na questão em edição
+const seletorCadernos = () => {
+  const tema = id => tudo.nodes.find(x => x.id === id);
+  const livres = tudo.nodes.filter(n => !tudo.nodes.some(f => f.parent_id === n.id) && !cadernosEdit.includes(n.id))
+    .sort((a, b) => caminho(a).localeCompare(caminho(b), 'pt'));
+  const grupos = [...new Set(livres.map(n => raizDe(n).nome))];
+  return `<span class="rotulo">Cadernos em que a questão aparece</span><div class="row">
+    ${cadernosEdit.map(id => `<span class="caderno-tag">${esc(tema(id).nome)}${cadernosEdit.length > 1 ? `<button type="button" data-sair-caderno="${id}" aria-label="Tirar de ${esc(tema(id).nome)}">×</button>` : ''}</span>`).join('')}
+    <select class="novo-caderno" aria-label="Adicionar a outro caderno"><option value="">+ Adicionar a outro caderno</option>
+    ${grupos.map(g => `<optgroup label="${esc(g)}">${livres.filter(n => raizDe(n).nome === g).map(n => `<option value="${n.id}">${esc(n.nome)}</option>`).join('')}</optgroup>`).join('')}</select></div>`;
+};
+
 const cartaoQuestao = (q, i, n) => {
-  const outros = (repetida(q.ref) || []).filter(x => x.n.id !== n.id);
+  const outros = tudo.nodes.filter(x => x.id !== n.id && (x.questoes || []).some(y => mesma(y, q))).map(x => ({ n: x }));
   if (editQ === i) return `<form class="questao f-q" id="f-editar-q" data-q="${i}">${camposQuestao('f-editar-q', q)}
+    <div class="cadernos">${seletorCadernos()}</div>
     <div class="row"><button class="pri">Salvar alterações</button><button type="button" data-wiki="cancelar-q">Cancelar</button></div></form>`;
   return `<article class="questao">
     <div class="row">${linkID(q)}${pilula(q.motivo)}${q.vezes > 1 ? `<span class="motivo-tag vermelho">repetida ${q.vezes}x</span>` : ''}
@@ -439,7 +454,7 @@ const artigo = n => {
 const comNota = () => doCaderno().filter(n => n.resumo || n.nota || n.pegadinhas || (n.questoes || []).length).sort((a, b) => caminho(a).localeCompare(caminho(b), 'pt'));
 const exportarMd = () => baixar('enciclopedia.md', comNota().map(n => [`# ${caminho(n)}`, nomesEditais(n).map(t => '#' + t).join(' '),
   paraMd(corpo(n)),
-  ...(n.questoes || []).map((q, i) => [`### Questão ${i + 1}${q.ref ? ` (ID ${q.ref})` : ''}`, q.assunto, q.enunciado, NOMES[q.motivo],
+  ...(n.questoes || []).map((q, i) => [`### Questão ${i + 1}${q.ref ? ` (#${idLimpo(q.ref)})` : ''}`, q.assunto, q.enunciado, NOMES[q.motivo],
     q.comentario && 'Definição certa: ' + mdRico(q.comentario), gabaritoDe(q) && 'Gabarito: ' + gabaritoDe(q), q.erro && 'O que errei: ' + mdRico(q.erro),
     ...(q.imagens || []).map(im => `![imagem](${im.src})`)].filter(Boolean).join('\n\n'))
 ].join('\n\n')).join('\n\n'), 'text/markdown');
@@ -739,6 +754,7 @@ document.addEventListener('click', async e => {
     aviso.id = excluir;
   }
   if ('desfazer' in b.dataset && aviso) { const f = aviso.desfazer; tirarAviso(); await f(); }
+  if (b.dataset.sairCaderno) { cadernosEdit = cadernosEdit.filter(x => x !== b.dataset.sairCaderno); b.closest('.cadernos').innerHTML = seletorCadernos(); }
   if (b.dataset.tirar != null) {
     const form = b.closest('form'); imgs[form.id].splice(+b.dataset.tirar, 1);
     form.querySelector('.lista-anexos').innerHTML = listaImagens(form.id);
@@ -780,6 +796,7 @@ document.addEventListener('change', async e => {
     } else atual = el.value;
     guardarEscolha(); diaSel = semana = alvo = temaSel = escolhido = abertos = null; irPara(); pararRelogio(); restante = 3000; desenhar();
   }
+  if (el.classList.contains('novo-caderno') && el.value) { cadernosEdit.push(el.value); el.closest('.cadernos').innerHTML = seletorCadernos(); }
   if (el.classList.contains('arq-q')) { await anexar(el.closest('form'), [...el.files]); el.value = ''; }
   if (el.id === 'arq-imagem') { await inserirImagens([...el.files]); el.value = ''; }
   // o tópico escolhido na bateria vale também para o cadastro do erro
@@ -852,10 +869,17 @@ document.addEventListener('submit', async e => {
       if (!assunto) return alert('Escreva o assunto.');
       const comum = { assunto, ref: idLimpo(d.ref), comentario: d.comentario, erro: d.erro, imagens: imgs['f-editar-q'] };
       if ('enunciado' in d) comum.enunciado = d.enunciado;
-      // a mesma questão (mesmo ID) em outros temas recebe o mesmo conteúdo
-      const copias = (repetida(antes.ref) || []).filter(x => x.n.id !== no.id).map(x => x.n);
-      await atualizar('nodes', no.id, { questoes: no.questoes.map((q, i) => i === pos ? { ...antes, ...comum, motivo: d.motivo || '' } : q) });
-      for (const n of copias) await atualizar('nodes', n.id, { questoes: n.questoes.map(q => antes.ref && idLimpo(q.ref) === idLimpo(antes.ref) ? { ...q, ...comum } : q) });
+      if (!comum.ref) comum.uid = antes.uid || crypto.randomUUID(); // liga as cópias de uma questão sem ID
+      const editada = { ...antes, ...comum, motivo: d.motivo || '' };
+      // a questão fica nos cadernos marcados; o conteúdo é o mesmo em todos, o motivo continua o de cada um
+      for (const n of tudo.nodes.filter(x => x.id !== no.id)) {
+        const lista = n.questoes || [], dentro = cadernosEdit.includes(n.id);
+        const achou = y => mesma(y, antes) || mesma(y, comum);
+        if (dentro) await atualizar('nodes', n.id, { questoes: lista.some(achou) ? lista.map(y => achou(y) ? { ...y, ...comum } : y) : [...lista, editada] });
+        else if (lista.some(y => mesma(y, antes))) await atualizar('nodes', n.id, { questoes: lista.filter(y => !mesma(y, antes)) });
+      }
+      await atualizar('nodes', no.id, { questoes: cadernosEdit.includes(no.id)
+        ? no.questoes.map((q, i) => i === pos ? editada : q) : no.questoes.filter((_, i) => i !== pos) });
       editQ = null;
     }
     if (form.id === 'f-erro') {
@@ -890,7 +914,9 @@ document.addEventListener('click', async e => {
   const { wiki, q } = b.dataset;
   const no = tudo.nodes.find(x => x.id === temaSel), i = +q;
   if (wiki === 'aba') { abaWiki = b.dataset.aba; editQ = anotando = null; }
-  if (wiki === 'editar-q') { editQ = i; anotando = null; imgs['f-editar-q'] = (no.questoes[i].imagens || []).map(x => ({ ...x })); }
+  if (wiki === 'editar-q') { editQ = i; anotando = null; imgs['f-editar-q'] = (no.questoes[i].imagens || []).map(x => ({ ...x }));
+    cadernosEdit = [no.id, ...tudo.nodes.filter(n => n.id !== no.id && (n.questoes || []).some(y => mesma(y, no.questoes[i]))).map(n => n.id)];
+  }
   if (wiki === 'cancelar-q') editQ = null;
   if (wiki === 'anotar') anotando = i;
   if (wiki === 'motivo') fq.motivo = b.dataset.m;

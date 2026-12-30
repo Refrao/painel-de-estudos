@@ -205,3 +205,9 @@ input,textarea,select{color:var(--tx)}
 .ferramentas .cor i{width:14px;height:14px;border-radius:50%}
 .definicao{white-space:normal}
 .o-erro{white-space:normal}.o-erro>div{display:inline}.o-erro>div>div:first-child{display:inline}
+.cadernos{display:flex;flex-direction:column;gap:6px}
+.cadernos .rotulo{font-size:13px;color:var(--tx2)}
+.cadernos select{max-width:100%;background:var(--bg)}
+.caderno-tag{display:inline-flex;align-items:center;gap:4px;min-height:40px;padding:0 4px 0 12px;border:1px solid var(--ac);border-radius:20px;background:var(--sel2);font-size:13px}
+.caderno-tag button{border:0;min-height:32px;width:32px;padding:0;font-size:18px}
+.caderno-tag:not(:has(button)){padding-right:12px}
