@@ -182,6 +182,12 @@ const atividades = e => {
 // Os eventos D+1/D+7/D+30 da agenda ficam de fora: a revisão vem das baterias.
 const doPlano = d => db.agenda.filter(e => e.data === d && !e.titulo.startsWith('Revisão BCB'))
   .sort((a, b) => a.inicio.localeCompare(b.inicio) || a.titulo.localeCompare(b.titulo)).flatMap(atividades);
+// O que ficou sem fazer em dias anteriores entra no dia de hoje.
+const marcadasAgora = new Set(); // atrasada marcada nesta visita continua na tela, para poder desfazer
+const atrasadas = () => db.agenda.filter(e => e.data < hoje() && !e.titulo.startsWith('Revisão BCB'))
+  .sort((a, b) => a.data.localeCompare(b.data) || a.inicio.localeCompare(b.inicio) || a.titulo.localeCompare(b.titulo)).flatMap(atividades)
+  .filter(t => !t.feito || marcadasAgora.has(t.ev.id + t.chave));
+const doDiaComAtraso = d => d === hoje() ? [...atrasadas(), ...doPlano(d)] : doPlano(d);
 // Revisões pelo desempenho (logic.js). Vencidas aparecem em "hoje".
 const revisoes = () => {
   const revs = {};
@@ -532,13 +538,13 @@ const telas = {
     const datas = [...new Set(db.agenda.map(e => e.data))].sort();
     if (!datas.length) return '<h1>Plano do dia</h1>' + formExtras() + importador;
     const revs = revisoes();
-    const dia = diaSel || (revs[hoje()] ? hoje() : datas.find(d => d >= hoje()) || datas.at(-1));
+    const dia = diaSel || (revs[hoje()] || atrasadas().length ? hoje() : datas.find(d => d >= hoje()) || datas.at(-1));
     diaSel = dia;
-    const inicio = semana || ([...datas, ...Object.keys(revs)].some(d => d >= hoje() && d < somaDias(hoje(), 7)) ? hoje() : dia);
+    const inicio = semana || (atrasadas().length || [...datas, ...Object.keys(revs)].some(d => d >= hoje() && d < somaDias(hoje(), 7)) ? hoje() : dia);
     semana = inicio;
     const nomeDia = d => d === hoje() ? 'Hoje' : new Date(d + 'T12:00').toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '').replace(/^./, c => c.toUpperCase());
     const resumo = d => {
-      const t = doPlano(d), f = t.filter(x => x.feito).length, r = (revs[d] || []).length;
+      const t = doDiaComAtraso(d), f = t.filter(x => x.feito).length, r = (revs[d] || []).length;
       return { t, f, texto: [t.length ? `${f} de ${t.length} feitas` : '', r ? `${r} ${r > 1 ? 'revisões' : 'revisão'}` : ''].filter(Boolean).join(' · ') || 'Sem atividades' };
     };
     const cartoes = [...Array(7)].map((_, i) => {
@@ -553,7 +559,7 @@ const telas = {
       <button data-acao="ver-erros" data-id="${n.id}">Ver erros</button>
       <button data-acao="registrar" data-id="${n.id}">Registrar ${esc(partesNome(n).codigo)}</button></div>`;
     const linha = t => `<div class="tarefa ${t.feito ? 'feita' : ''}"><input type="checkbox" class="caixa" data-feito="${t.ev.id}" data-chave="${esc(t.chave)}" ${t.feito ? 'checked' : ''} ${t.bateria ? 'disabled title="Feito: há bateria registrada"' : ''} aria-label="Feito: ${esc(t.titulo)}">
-      <span class="faixa"></span><div class="corpo-tarefa"><div class="t">${esc(t.titulo)} ${selo(t.no)}</div><div class="mu">${esc(t.area)}${t.bateria ? ' · feito pela bateria' : ''}</div>${t.nota ? `<div class="mu nota-tarefa">${links(t.nota)}</div>` : ''}</div>
+      <span class="faixa ${t.ev.data < hoje() && !t.feito && dia === hoje() ? 'atrasada' : ''}"></span><div class="corpo-tarefa"><div class="t">${esc(t.titulo)} ${selo(t.no)}</div><div class="mu">${t.ev.data < hoje() && dia === hoje() ? `atrasada desde ${br(t.ev.data)} · ` : ''}${esc(t.area)}${t.bateria ? ' · feito pela bateria' : ''}</div>${t.nota ? `<div class="mu nota-tarefa">${links(t.nota)}</div>` : ''}</div>
       ${t.link ? `<a href="${esc(t.link)}" target="_blank" rel="noopener">Abrir ↗</a>` : ''}
       ${t.no ? `<button data-acao="registrar" data-id="${t.no.id}">Registrar ${esc(t.codigo)}</button>` : ''}</div>`;
     return `<div class="titulo-tela"><h1>Plano do dia</h1><div class="row">
@@ -840,6 +846,7 @@ document.addEventListener('change', async e => {
   }
   if (el.dataset.feito) {
     const ev = tudo.agenda.find(x => x.id === el.dataset.feito), todas = atividades(ev);
+    if (el.checked) marcadasAgora.add(ev.id + el.dataset.chave);
     const feitos = todas.filter(t => t.chave === el.dataset.chave ? el.checked : t.manual).map(t => t.chave);
     await atualizar('agenda', ev.id, { feitos, feito: feitos.length === todas.length });
     desenhar();
