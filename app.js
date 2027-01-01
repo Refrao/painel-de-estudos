@@ -57,7 +57,14 @@ async function apagar(t, id) {
     let n; do { n = fora.size; tudo.nodes.forEach(x => fora.has(x.parent_id) && fora.add(x.id)); } while (fora.size > n);
     tudo.nodes = tudo.nodes.filter(x => !fora.has(x.id));
     tudo.baterias = tudo.baterias.filter(x => !fora.has(x.node_id));
-  } else tudo[t] = tudo[t].filter(x => x.id !== id);
+  } else {
+    tudo[t] = tudo[t].filter(x => x.id !== id);
+    if (t === 'editais') {
+      COM_EDITAL.forEach(c => tudo[c] = tudo[c].filter(x => x.edital_id !== id));
+      const ficam = new Set(tudo.nodes.map(n => n.id));
+      tudo.baterias = tudo.baterias.filter(b => ficam.has(b.node_id));
+    }
+  }
   if (!sb) salvarLocal();
 }
 
@@ -68,6 +75,29 @@ const folhas = () => db.nodes.filter(n => !db.nodes.some(f => f.parent_id === n.
   .map(n => ({ n, st: estado(n, db.baterias) }));
 const opcoes = () => folhas().sort((a, b) => caminho(a.n).localeCompare(caminho(b.n), 'pt'))
   .map(({ n }) => `<option value="${n.id}" ${n.id === alvo ? 'selected' : ''}>${esc(caminho(n))}</option>`).join('');
+
+// apaga o edital escolhido, com tópicos, baterias, plano e simulados; exige digitar o nome
+async function excluirEdital() {
+  const id = atual, nome = nomeEdital();
+  if (tudo.editais.length < 2) return alert('Este é o único edital. Crie outro antes de excluí-lo.');
+  const nos = db.nodes, questoes = nos.reduce((s, n) => s + (n.questoes || []).length, 0);
+  const ligados = nos.filter(n => (n.tags || []).some(t => t !== id)).length;
+  const digitado = prompt(`Excluir o edital "${nome}"? Não dá para desfazer.\n\nSerão apagados: ${nos.length} itens do edital, ${questoes} questão(ões), ${db.baterias.length} bateria(s), ${db.agenda.length} evento(s) do plano e ${db.simulados.length} simulado(s).`
+    + (ligados ? `\n\nAtenção: ${ligados} tópico(s) também estão marcados em outro edital e serão apagados.` : '')
+    + `\n\nPara confirmar, digite o nome do edital:`);
+  if (digitado == null) return;
+  if (digitado.trim() !== nome) return alert('O nome não confere. Nada foi excluído.');
+  await apagar('editais', id);
+  // tira a marca do edital apagado do que ficou nos outros
+  for (const n of tudo.nodes) {
+    const dados = {};
+    if ((n.tags || []).includes(id)) dados.tags = n.tags.filter(t => t !== id);
+    if ((n.questoes || []).some(q => q.editais?.includes(id))) dados.questoes = n.questoes.map(q => q.editais?.includes(id) ? { ...q, editais: q.editais.filter(e => e !== id) } : q);
+    if (Object.keys(dados).length) await atualizar('nodes', n.id, dados);
+  }
+  atual = (tudo.editais.find(e => e.nome === 'Banco Central') || tudo.editais[0]).id;
+  guardarEscolha(); diaSel = semana = alvo = temaSel = abertos = grupoSel = artigoTag = null; filtroWiki = ''; irPara(); desenhar();
+}
 
 async function importar(texto) {
   for (const linha of texto.split('\n')) {
@@ -648,7 +678,8 @@ const telas = {
         }).join('')}</table></div></section>`;
     }).join('');
     return `<div class="titulo-tela"><h1>Edital · ${esc(nomeEdital())}</h1>
-        <button class="pri" data-form aria-expanded="${formAberto}">${formAberto ? 'Fechar' : '+ Adicionar tópicos'}</button></div>
+        <div class="row"><button class="perigo" data-acao="excluir-edital" ${tudo.editais.length < 2 ? 'disabled title="É o único edital: crie outro antes"' : 'title="Apagar este edital"'}>Excluir edital</button>
+        <button class="pri" data-form aria-expanded="${formAberto}">${formAberto ? 'Fechar' : '+ Adicionar tópicos'}</button></div></div>
       ${formAberto ? `<form class="card destaque" id="f-edital"><b>Adicionar ao edital</b><p class="mu">Um por linha: Matéria &gt; Assunto &gt; Subtópico | peso (1 a 5)</p>
         <textarea name="texto" rows="4" required placeholder="Direito Constitucional > Direitos Fundamentais > Remédios constitucionais | 5"></textarea>
         <div class="row"><button class="pri">Adicionar</button><span class="mu" id="conferencia" role="status"></span></div></form>` : ''}
@@ -828,6 +859,7 @@ document.addEventListener('click', async e => {
   }
   if (acao === 'apagar' && confirm('Apagar este registro?')) { await apagar(b.dataset.t, id); desenhar(); }
   if (acao === 'md') exportarMd();
+  if (acao === 'excluir-edital') await excluirEdital();
   if (acao === 'sair') { await sb.auth.signOut(); location.reload(); }
 });
 document.addEventListener('change', async e => {

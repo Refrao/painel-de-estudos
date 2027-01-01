@@ -237,3 +237,4 @@ input,textarea,select{color:var(--tx)}
 .etq-motivo[data-m="#lei_seca"]{background:#203d2c;color:#7fdc9a}
 .etq-edital{background:#2b3a5c;color:#e8ecf3}
 .linha-etq .etq-topico{background:none;border-color:#3a4456;color:#bcd0ff}
+button.perigo{border-color:#6b2f37;color:#ffa3aa;background:none}button.perigo:disabled{opacity:.45;cursor:not-allowed}
