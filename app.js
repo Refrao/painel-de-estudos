@@ -69,6 +69,8 @@ async function apagar(t, id) {
 }
 
 /* ---------- árvore ---------- */
+const niveis = n => { const l = []; for (let p = tudo.nodes.find(x => x.id === n.parent_id); p?.parent_id; p = tudo.nodes.find(x => x.id === p.parent_id)) l.unshift(p); return l; };
+const porNome = (a, b) => a.nome.localeCompare(b.nome, 'pt');
 const filhos = id => db.nodes.filter(n => (n.parent_id || null) === id).sort((a, b) => a.nome.localeCompare(b.nome, 'pt'));
 const caminho = n => n.parent_id ? caminho(tudo.nodes.find(x => x.id === n.parent_id)) + ' > ' + n.nome : n.nome;
 const folhas = () => db.nodes.filter(n => !db.nodes.some(f => f.parent_id === n.id))
@@ -103,7 +105,7 @@ async function importar(texto) {
   for (const linha of texto.split('\n')) {
     const [rota, peso] = linha.split('|');
     const partes = rota.split('>').map(s => s.trim()).filter(Boolean);
-    if (partes.length > 3) { alert('Máximo de 3 níveis: ' + linha); continue; }
+    if (partes.length > 4) { alert('Máximo de 4 níveis: ' + linha); continue; }
     let pai = null;
     for (let i = 0; i < partes.length; i++) {
       const p = Math.min(5, Math.max(1, parseInt(peso) || 3));
@@ -665,18 +667,18 @@ const telas = {
     const linhaTopico = (n, t) => {
           const st = estado(t, db.baterias), { codigo, titulo } = partesNome(t);
           const meio = caminho(t).split(' > ').slice(1, -1).join(' > ');
-          const sub = t.parent_id !== n.id ? t.parent_id : '';
-          return `<tr ${sub ? `data-sub="${sub}" class="no-sub" ${abertosSub.has(sub) ? '' : 'hidden'}` : ''} data-busca="${esc(semAcento(t.nome + ' ' + meio))}"><td class="titulo"><span class="cod">${esc(codigo)}</span><b>${esc(titulo)}</b></td>
+          const pais = niveis(t), sub = pais.map(p => p.id).join(' ');
+          return `<tr ${sub ? `data-sub="${sub}" class="no-sub" style="--nivel:${pais.length}" ${pais.every(p => abertosSub.has(p.id)) ? '' : 'hidden'}` : ''} data-busca="${esc(semAcento(t.nome + ' ' + meio))}"><td class="titulo"><span class="cod">${esc(codigo)}</span><b>${esc(titulo)}</b></td>
           <td>${st.score.toFixed(1)}</td><td>${pct(st.atual)}</td><td>${br(st.proxima)}</td>
           <td><select data-peso="${t.id}" aria-label="Peso de ${esc(t.nome)}">${[1, 2, 3, 4, 5].map(i => `<option ${i === t.peso ? 'selected' : ''}>${i}</option>`).join('')}</select></td>
           <td><button class="icone x" data-excluir="${t.id}" aria-label="Excluir ${esc(t.nome)}" title="Excluir">×</button></td></tr>`;
     };
-    const linhasDe = (n, itens) => {
-      const subs = [...new Set(itens.filter(t => t.parent_id !== n.id).map(t => t.parent_id))].map(id => tudo.nodes.find(x => x.id === id));
-      return itens.filter(t => t.parent_id === n.id).map(t => linhaTopico(n, t)).join('') + subs.map(p => {
-        const dele = itens.filter(t => t.parent_id === p.id), aberto = abertosSub.has(p.id);
-        return `<tr class="sub-linha" data-cabeca="${p.id}"><td colspan="5"><button class="sub-topo" data-abrir-sub="${p.id}" aria-expanded="${aberto}"><span class="seta">${aberto ? '▾' : '▸'}</span><span>${esc(p.nome)}</span> <span class="mu">${dele.length} ${dele.length > 1 ? 'tópicos' : 'tópico'}</span></button></td>
-          <td><button class="icone x" data-excluir="${p.id}" aria-label="Excluir ${esc(p.nome)}" title="Excluir">×</button></td></tr>` + dele.map(t => linhaTopico(n, t)).join('');
+    const linhasDe = (n, itens, nivel = 0) => {
+      const subs = [...new Set(itens.map(t => niveis(t)[nivel]).filter(Boolean))].sort(porNome);
+      return itens.filter(t => niveis(t).length === nivel).map(t => linhaTopico(n, t)).join('') + subs.map(p => {
+        const dele = itens.filter(t => niveis(t)[nivel] === p), aberto = abertosSub.has(p.id), acima = niveis(p);
+        return `<tr class="sub-linha" data-cabeca="${p.id}" style="--nivel:${nivel}" ${acima.length ? `data-sub="${acima.map(x => x.id).join(' ')}"` : ''} ${acima.every(x => abertosSub.has(x.id)) ? '' : 'hidden'}><td colspan="5"><button class="sub-topo" data-abrir-sub="${p.id}" aria-expanded="${aberto}"><span class="seta">${aberto ? '▾' : '▸'}</span><span>${esc(p.nome)}</span> <span class="mu">${dele.length} ${dele.length > 1 ? 'tópicos' : 'tópico'}</span></button></td>
+          <td><button class="icone x" data-excluir="${p.id}" aria-label="Excluir ${esc(p.nome)}" title="Excluir">×</button></td></tr>` + linhasDe(n, dele, nivel + 1);
       }).join('');
     };
     const grupos = filhos(null).filter(n => !ocultos.has(n.id)).map(n => {
@@ -758,12 +760,11 @@ const telas = {
         return `<button class="verbete ${t === n && !grupoSel ? 'on' : ''} ${tem ? 'tem' : ''}" data-nota="${t.id}"
         data-busca="${esc(semAcento([caminho(t), ...(t.questoes || []).flatMap(q => [textoRico(artigoDe(q.assunto)?.texto), q.ref, q.assunto && legivel(q.assunto), textoRico(q.comentario), textoRico(q.erro)])].join(' ')))}"><span>${esc(t.nome)} ${selo(t)}</span><span>${c || ''}</span></button>`;
     };
-    const meio = t => { const p = tudo.nodes.find(x => x.id === t.parent_id); return p?.parent_id ? p : null; };
-    const arvoreMateria = lista => {
-      const subs = [...new Set(lista.map(meio).filter(Boolean))].sort((a, b) => a.nome.localeCompare(b.nome, 'pt'));
-      return lista.filter(t => !meio(t)).map(verbete).join('') + subs.map(p => {
-        const dele = lista.filter(t => meio(t) === p);
-        return `<details class="sub" ${dele.includes(n) && !grupoSel ? 'open' : ''}><summary>${esc(p.nome)}<span class="conta">${unicas(dele).length || ''}</span></summary>${dele.map(verbete).join('')}</details>`;
+    const arvoreMateria = (lista, nivel = 0) => {
+      const subs = [...new Set(lista.map(t => niveis(t)[nivel]).filter(Boolean))].sort(porNome);
+      return lista.filter(t => niveis(t).length === nivel).map(verbete).join('') + subs.map(p => {
+        const dele = lista.filter(t => niveis(t)[nivel] === p);
+        return `<details class="sub" ${dele.includes(n) && !grupoSel ? 'open' : ''}><summary>${esc(p.nome)}<span class="conta">${unicas(dele).length || ''}</span></summary>${arvoreMateria(dele, nivel + 1)}</details>`;
       }).join('');
     };
     const indice = materias.map(m => `<details ${m === (grupoSel || raizDe(n).nome) ? 'open' : ''}><summary data-materia="${esc(m)}" class="${m === grupoSel ? 'on' : ''}" title="Ver todas as questões de ${esc(m)}">${esc(m)}<span class="conta">${unicas(temas.filter(t => raizDe(t).nome === m)).length || ''}</span></summary>
@@ -1104,16 +1105,17 @@ document.addEventListener('input', e => {
     const termo = semAcento(el.value.trim());
     document.querySelectorAll('[data-grupo]').forEach(g => {
       let achou = false;
-      g.querySelectorAll('tr[data-busca]').forEach(l => { const casou = l.dataset.busca.includes(termo); achou ||= casou;
-        l.hidden = termo ? !casou : !!l.dataset.sub && !abertosSub.has(l.dataset.sub); });
-      g.querySelectorAll('tr[data-cabeca]').forEach(c => c.hidden = !!termo && ![...g.querySelectorAll(`tr[data-sub="${c.dataset.cabeca}"]`)].some(l => !l.hidden));
+      const fechado = l => !!l.dataset.sub && !l.dataset.sub.split(' ').every(id => abertosSub.has(id));
+      g.querySelectorAll('tr[data-busca]').forEach(l => { const casou = l.dataset.busca.includes(termo); achou ||= casou; l.hidden = termo ? !casou : fechado(l); });
+      g.querySelectorAll('tr[data-cabeca]').forEach(c => c.hidden = termo
+        ? ![...g.querySelectorAll(`tr[data-busca][data-sub~="${c.dataset.cabeca}"]`)].some(l => !l.hidden) : fechado(c));
       g.hidden = !!termo && !achou;
       g.querySelector('.scroll').hidden = termo ? !achou : !abertos.has(g.dataset.grupo);
     });
   }
   if (el.form?.id === 'f-edital') {
     const linhas = el.value.split('\n').filter(l => l.trim());
-    const boas = linhas.filter(l => /^[^>|]+(>[^>|]+){0,2}(\|\s*[1-5]\s*)?$/.test(l)).length;
+    const boas = linhas.filter(l => /^[^>|]+(>[^>|]+){0,3}(\|\s*[1-5]\s*)?$/.test(l)).length;
     $('#conferencia').textContent = linhas.length ? `${boas} de ${linhas.length} linhas no formato correto` : '';
   }
   if (el.form?.id === 'f-bateria') {
