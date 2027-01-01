@@ -161,8 +161,10 @@ const lerAtividades = texto => {
     if (!linha.trim()) return;
     const [quando, ...resto] = linha.split('|').map(x => x.trim());
     const [, d, m, a] = quando.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{4}))?$/) || [];
-    let inicio = '', codigo = '', link = ''; const titulo = [];
+    let inicio = '', codigo = '', link = ''; const titulo = [], extras = [];
     for (const p of resto.filter(Boolean)) {
+      const campo = p.match(/^(disciplina|tipo|prioridade|relev[aâ]ncia|tempo|desempenho|ref|c[oó]digo)\s*:\s*(.+)$/i);
+      if (campo) { const k = semAcento(campo[1]); extras.push(`${CAMPOS_META[k === 'codigo' ? 'ref' : k]}: ${campo[2]}`); continue; }
       const h = p.match(/^([01]?\d|2[0-3])[:h]([0-5]\d)$/);
       if (h && !inicio) inicio = `${h[1].padStart(2, '0')}:${h[2]}`;
       else if (/^[A-Z]\d{2}$/i.test(p) && !codigo) codigo = p.toUpperCase();
@@ -175,13 +177,13 @@ const lerAtividades = texto => {
       .filter(x => !isNaN(Date.parse(x)) && new Date(x).toISOString().startsWith(x))
       .sort((x, y) => Math.abs(Date.parse(x) - Date.parse(hoje())) - Math.abs(Date.parse(y) - Date.parse(hoje())))[0];
     if (!data || !titulo.length) return erros.push(`Linha ${i + 1}: ${!data ? 'data inválida (use dia/mês)' : 'falta o título'}`);
-    eventos.push({ data, inicio, titulo: titulo.join(' | '), descricao: [codigo, link].filter(Boolean).join(' ') });
+    eventos.push({ data, inicio, titulo: titulo.join(' | '), descricao: [[codigo, link].filter(Boolean).join(' '), ...extras].filter(Boolean).join('\n') });
   });
   return { eventos, erros };
 };
 const formExtras = () => `<details class="extras"><summary>Importar atividades extras</summary>
-  <form id="f-extras"><label>Uma atividade por linha: data | horário | título | código do tema | link. Só data e título são obrigatórios.
-  <textarea name="linhas" rows="6" required placeholder="30/12 | 14:00 | Questões de estatística | S01&#10;30/12 | Ler a lei seca"></textarea></label>
+  <form id="f-extras"><label>Uma atividade por linha: data | título | código do tema | link. Só data e título são obrigatórios.<br>Campos opcionais, em qualquer ordem: disciplina: · tipo: · prioridade: · relevância: (1 a 5) · tempo: · ref:
+  <textarea name="linhas" rows="6" required placeholder="04/01 | [LC 227/2026] PAT do IBS | disciplina: Reforma Tributária | tipo: Teoria | prioridade: Indispensável | relevância: 5 | tempo: 01h00 | ref: RETRI.4545.145003"></textarea></label>
   <button class="pri">Importar</button></form></details>`;
 
 // questão repetida = mesmo ID já guardado em algum tema
@@ -193,11 +195,15 @@ const feitaPelaBateria = (e, no) => {
   const proxima = db.agenda.filter(x => x.data > e.data && !x.titulo.startsWith('Revisão BCB') && codigo.test(x.descricao)).map(x => x.data).sort()[0];
   return db.baterias.some(b => b.node_id === no.id && b.data >= e.data && (!proxima || b.data < proxima));
 };
+const CAMPOS_META = { disciplina: 'Disciplina', tipo: 'Tipo', prioridade: 'Prioridade', relevancia: 'Relevância', tempo: 'Tempo', desempenho: 'Desempenho', ref: 'Ref' };
+const linhaMeta = /^(Disciplina|Tipo|Prioridade|Relevância|Tempo|Desempenho|Ref): *(.*)$/gm;
 const atividades = e => {
+  const meta = Object.fromEntries([...e.descricao.matchAll(linhaMeta)].map(m => [m[1], m[2].trim()]));
+  const desc = e.descricao.replace(linhaMeta, '').trim();
   const nos = db.nodes, achar = c => nos.find(n => n.nome.startsWith(c + ' '));
-  const comLink = [...e.descricao.matchAll(/^([A-Z]\d{2}) ([^:\n]*):\s*(https?:\S+)/gm)].map(([, codigo, titulo, link]) => ({ codigo, titulo, link }));
-  const url = e.descricao.match(/https?:\/\/\S+/)?.[0] || '';
-  const codigos = comLink.length ? comLink : [...new Set(e.descricao.match(/\b[PIRLBGESAMQD]\d{2}\b/g) || [])].map(codigo => ({ codigo, link: url }));
+  const comLink = [...desc.matchAll(/^([A-Z]\d{2}) ([^:\n]*):\s*(https?:\S+)/gm)].map(([, codigo, titulo, link]) => ({ codigo, titulo, link }));
+  const url = desc.match(/https?:\/\/\S+/)?.[0] || '';
+  const codigos = comLink.length ? comLink : [...new Set(desc.match(/\b[A-Z]\d{2}\b/g) || [])].filter(c => achar(c) || /^[PIRLBGESAMQD]/.test(c)).map(codigo => ({ codigo, link: url }));
   const itens = codigos.length ? codigos : [{ codigo: '', link: url }];
   return itens.map((i, k) => {
     const no = i.codigo && achar(i.codigo);
@@ -208,7 +214,7 @@ const atividades = e => {
     const chave = i.codigo || String(k);
     const manual = !!(e.feito || (e.feitos || []).includes(chave));
     const bateria = !!no && feitaPelaBateria(e, no);
-    return { ...i, ev: e, chave, no, titulo, area, nota: codigos.length ? '' : e.descricao, manual, bateria, feito: manual || bateria, todas: itens.length };
+    return { ...i, ev: e, chave, no, titulo, area, nota: codigos.length ? '' : desc, meta, manual, bateria, feito: manual || bateria, todas: itens.length };
   });
 };
 // Os eventos D+1/D+7/D+30 da agenda ficam de fora: a revisão vem das baterias.
@@ -557,6 +563,7 @@ const exportarMd = () => baixar('enciclopedia.md', comNota().map(n => [`# ${cami
 ].join('\n\n')).concat(tudo.artigos.map(a => `# Artigo ${a.tag}\n\n${mdRico(a.texto)}`)).join('\n\n'), 'text/markdown');
 
 /* ---------- edital ---------- */
+let metaAba = 'atividades', metaTipo = '', metaStatus = '';
 let formAberto = false, abertos = null;
 const abertosSub = new Set(); // níveis intermediários abertos na aba Edital (ex.: o estado)
 const ocultos = new Set(); // exclusões que ainda podem ser desfeitas
@@ -568,44 +575,63 @@ const relogioTexto = () => restante ? `${String(restante / 60 | 0).padStart(2, '
 const telas = {
   plano() {
     const importador = `<div class="card"><label>Importar agenda (arquivo .json)<input type="file" id="arq-agenda" accept=".json"></label></div>`;
-    const datas = [...new Set(db.agenda.map(e => e.data))].sort();
-    if (!datas.length) return '<h1>Plano do dia</h1>' + formExtras() + importador;
-    const revs = revisoes();
-    const dia = diaSel || (revs[hoje()] || atrasadas().length ? hoje() : datas.find(d => d >= hoje()) || datas.at(-1));
-    diaSel = dia;
-    const inicio = semana || (atrasadas().length || [...datas, ...Object.keys(revs)].some(d => d >= hoje() && d < somaDias(hoje(), 7)) ? hoje() : dia);
-    semana = inicio;
-    const nomeDia = d => d === hoje() ? 'Hoje' : new Date(d + 'T12:00').toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '').replace(/^./, c => c.toUpperCase());
-    const resumo = d => {
-      const t = doDiaComAtraso(d), f = t.filter(x => x.feito).length, r = (revs[d] || []).length;
-      return { t, f, texto: [t.length ? `${f} de ${t.length} feitas` : '', r ? `${r} ${r > 1 ? 'revisões' : 'revisão'}` : ''].filter(Boolean).join(' · ') || 'Sem atividades' };
+    const segundaDe = d => somaDias(d, -((new Date(d + 'T12:00').getDay() + 6) % 7));
+    const seg = segundaDe(semana || hoje()), dom = somaDias(seg, 6), atual_ = seg === segundaDe(hoje());
+    const daSemana = d => d >= seg && d <= dom;
+    // na meta atual, o que ficou de semanas anteriores continua na lista
+    const itens = [...(atual_ ? atrasadas().filter(t => t.ev.data < seg) : []), ...[0, 1, 2, 3, 4, 5, 6].flatMap(i => doPlano(somaDias(seg, i)))];
+    const reforcos = Object.entries(revisoes()).filter(([d]) => daSemana(d)).sort(([a], [b]) => a.localeCompare(b)).flatMap(([d, l]) => l.map(r => ({ ...r, quando: d })));
+    const situacao = t => t.feito ? 'feita' : t.ev.data < hoje() ? 'atrasada' : 'pendente';
+    const tipoDe = t => t.meta.Tipo || (/^revis/i.test(t.ev.titulo) ? 'Revisão' : t.link ? 'Questões' : 'Teoria');
+    const dia = d => `${new Date(d + 'T12:00').toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '')} ${dm(d)}`;
+    const estrelas = n => { n = Math.min(5, Math.max(0, +n || 0)); return n ? `<span class="estrelas" aria-label="${n} de 5">${'★'.repeat(n)}<i>${'★'.repeat(5 - n)}</i></span>` : '—'; };
+    const duracao = min => min ? `${String(min / 60 | 0).padStart(2, '0')}h ${String(min % 60).padStart(2, '0')}m` : '—';
+    const nota = v => v == null || isNaN(v) ? '—' : `<span class="nota-pct ${v >= 80 ? 'boa' : 'fraca'}">${String(Math.round(v * 10) / 10).replace('.', ',')}%</span>`;
+    const baterias = (no, desde) => db.baterias.filter(b => b.node_id === no.id && b.data >= desde);
+    const colunas = '<tr><th></th><th>#</th><th>Dia</th><th>Disciplina</th><th>Tipo</th><th>Título</th><th>Prioridade</th><th>Relevância</th><th>Tempo</th><th>Desempenho</th><th>Código</th></tr>';
+
+    const linhaItem = (t, k) => {
+      const s = situacao(t), bs = t.no ? baterias(t.no, t.ev.data) : [], ult = [...bs].sort((a, b) => a.data.localeCompare(b.data)).at(-1);
+      const desempenho = ult ? ult.acertos / ult.total * 100 : parseFloat(String(t.meta.Desempenho || '').replace(',', '.'));
+      return `<tr class="${s}"><td><input type="checkbox" class="caixa" data-feito="${t.ev.id}" data-chave="${esc(t.chave)}" ${t.feito ? 'checked' : ''} ${t.bateria ? 'disabled title="Feito: há bateria registrada"' : ''} aria-label="Feito: ${esc(t.titulo)}"></td>
+        <td><span class="num">${k + 1}</span></td><td class="quando">${dia(t.ev.data)}${s === 'atrasada' ? '<br><small>atrasada</small>' : ''}</td>
+        <td>${esc(t.meta.Disciplina || (t.no ? raizDe(t.no).nome : '—'))}</td><td><span class="tipo">${esc(tipoDe(t))}</span></td>
+        <td class="titulo">${t.link ? `<a href="${esc(t.link)}" target="_blank" rel="noopener">${esc(t.titulo)} ↗</a>` : esc(t.titulo)}
+          ${t.no ? `<button class="link mu" data-acao="registrar" data-id="${t.no.id}">Registrar ${esc(t.codigo)}</button>` : ''}${t.nota ? `<div class="mu nota-tarefa">${links(t.nota)}</div>` : ''}</td>
+        <td>${t.meta.Prioridade ? esc(t.meta.Prioridade) : selo(t.no) || '—'}</td><td>${estrelas(t.meta['Relevância'] || t.no?.peso)}</td>
+        <td>${bs.some(b => b.minutos) ? duracao(bs.reduce((x, b) => x + (b.minutos || 0), 0)) : esc(t.meta.Tempo || '—')}</td><td>${nota(desempenho)}</td>
+        <td class="mu">${esc(t.meta.Ref || t.codigo || '—')}</td></tr>`;
     };
-    const cartoes = [...Array(7)].map((_, i) => {
-      const d = somaDias(inicio, i), { t, f, texto: resumoDia } = resumo(d);
-      return `<button class="dia ${d === dia ? 'sel' : ''}" data-ver="${d}" aria-pressed="${d === dia}">
-        <span class="topo"><strong>${nomeDia(d)}</strong><span class="mu">${dm(d)}</span></span><span>${resumoDia}</span>
-        <span class="progresso"><i style="width:${t.length ? f / t.length * 100 : 0}%"></i></span></button>`;
-    }).join('');
-    const doDia = resumo(dia);
-    const linhaRev = ({ n, st }) => `<div class="tarefa"><span class="caixa"></span><span class="faixa ${st.proxima < hoje() ? 'atrasada' : 'revisao'}"></span>
-      <div class="corpo-tarefa"><div class="t">${esc(partesNome(n).titulo)} ${selo(n)}</div><div class="mu">${esc(raizDe(n).nome)} · ${st.proxima < hoje() ? 'revisão atrasada desde ' + br(st.proxima) : 'revisão'} · último acerto ${pct(st.atual)}</div></div>
-      <button data-acao="ver-erros" data-id="${n.id}">Ver erros</button>
-      <button data-acao="registrar" data-id="${n.id}">Registrar ${esc(partesNome(n).codigo)}</button></div>`;
-    const linha = t => `<div class="tarefa ${t.feito ? 'feita' : ''}"><input type="checkbox" class="caixa" data-feito="${t.ev.id}" data-chave="${esc(t.chave)}" ${t.feito ? 'checked' : ''} ${t.bateria ? 'disabled title="Feito: há bateria registrada"' : ''} aria-label="Feito: ${esc(t.titulo)}">
-      <span class="faixa ${t.ev.data < hoje() && !t.feito && dia === hoje() ? 'atrasada' : ''}"></span><div class="corpo-tarefa"><div class="t">${esc(t.titulo)} ${selo(t.no)}</div><div class="mu">${t.ev.data < hoje() && dia === hoje() ? `atrasada desde ${br(t.ev.data)} · ` : ''}${esc(t.area)}${t.bateria ? ' · feito pela bateria' : ''}</div>${t.nota ? `<div class="mu nota-tarefa">${links(t.nota)}</div>` : ''}</div>
-      ${t.link ? `<a href="${esc(t.link)}" target="_blank" rel="noopener">Abrir ↗</a>` : ''}
-      ${t.no ? `<button data-acao="registrar" data-id="${t.no.id}">Registrar ${esc(t.codigo)}</button>` : ''}</div>`;
-    return `<div class="titulo-tela"><h1>Plano do dia</h1><div class="row">
-        <button data-semana="${somaDias(inicio, -7)}" aria-label="Semana anterior">← Semana</button>
-        <button data-semana="${hoje()}">Hoje</button><button data-semana="${somaDias(inicio, 7)}" aria-label="Próxima semana">Semana →</button>
-        <input type="date" id="sel-dia" value="${dia}" aria-label="Ir para a data">
-        <button data-semana="${datas.find(d => d >= hoje()) || datas.at(-1)}">Próximo do plano</button></div></div>
-      <div class="scroll"><div class="agenda">${cartoes}</div></div>
-      <div class="row legenda"><span><i class="azul"></i>Estudo</span><span><i class="verde"></i>Revisão</span><span><i class="vermelho"></i>Atrasada</span></div>
-      <section class="bloco"><h2><span>${nomeDia(dia)}, ${dm(dia)}</span><span class="mu">${doDia.t.length ? doDia.texto : ''}</span></h2>
-        ${(revs[dia] || []).map(linhaRev).join('')}${doDia.t.map(linha).join('')}
-        ${doDia.t.length || revs[dia] ? '' : '<div class="tarefa mu">Nenhuma atividade neste dia.</div>'}</section>
-      ${formExtras()}`;
+    const linhaReforco = ({ n, st, quando }, k) => {
+      const atrasado = st.proxima < hoje(), min = db.baterias.filter(b => b.node_id === n.id).reduce((x, b) => x + (b.minutos || 0), 0);
+      return `<tr class="${atrasado ? 'atrasada' : 'pendente'}"><td><span class="ponto"></span></td><td><span class="num">${k + 1}</span></td>
+        <td class="quando">${dia(quando)}${atrasado ? '<br><small>atrasada</small>' : ''}</td><td>${esc(raizDe(n).nome)}</td><td><span class="tipo">Revisão</span></td>
+        <td class="titulo">${esc(partesNome(n).titulo)} <button class="link mu" data-acao="ver-erros" data-id="${n.id}">Ver erros</button> <button class="link mu" data-acao="registrar" data-id="${n.id}">Registrar ${esc(partesNome(n).codigo)}</button></td>
+        <td>${selo(n) || '—'}</td><td>${estrelas(n.peso)}</td><td>${duracao(min)}</td><td>${nota(st.atual == null ? null : st.atual * 100)}</td><td class="mu">${esc(partesNome(n).codigo || '—')}</td></tr>`;
+    };
+
+    const tipos = [...new Set([...itens.map(tipoDe), ...(reforcos.length ? ['Revisão'] : [])])].sort();
+    if (!tipos.includes(metaTipo)) metaTipo = '';
+    const passa = (tipo, s) => (!metaTipo || tipo === metaTipo) && (!metaStatus || s === metaStatus);
+    const linhas = metaAba === 'reforcos'
+      ? reforcos.filter(r => passa('Revisão', r.st.proxima < hoje() ? 'atrasada' : 'pendente')).map(linhaReforco)
+      : itens.map((t, k) => passa(tipoDe(t), situacao(t)) ? linhaItem(t, k) : '').filter(Boolean);
+    const feitas = itens.filter(t => t.feito).length;
+    const primeira = db.agenda.map(e => e.data).sort()[0];
+    const numero = primeira ? Math.round((Date.parse(seg) - Date.parse(segundaDe(primeira))) / 6048e5) + 1 : 0;
+    const opcao = (v, rotulo, sel) => `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc(rotulo)}</option>`;
+    const aba = (v, rotulo, n) => `<button class="aba-meta ${metaAba === v ? 'on' : ''}" data-meta-aba="${v}" aria-pressed="${metaAba === v}">${rotulo}<span>${n}</span></button>`;
+    return `<div class="titulo-tela"><div><h1>${numero > 0 ? `Meta ${numero}` : 'Meta semanal'}</h1>
+          <div class="mu">${dm(seg)} a ${dm(dom)}${itens.length ? ` · ${feitas} de ${itens.length} feitas` : ''}</div></div><div class="row">
+        <button data-semana="${somaDias(seg, -7)}" aria-label="Semana anterior">← Semana</button>
+        <button data-semana="${hoje()}">Semana atual</button><button data-semana="${somaDias(seg, 7)}" aria-label="Próxima semana">Semana →</button></div></div>
+      <div class="row barra-meta">${aba('atividades', 'Atividades', itens.length)}${aba('reforcos', 'Reforços', reforcos.length)}
+        <select id="meta-tipo" aria-label="Tipo">${opcao('', 'Todos os tipos', metaTipo)}${tipos.map(t => opcao(t, t, metaTipo)).join('')}</select>
+        <select id="meta-status" aria-label="Status">${opcao('', 'Todos os status', metaStatus)}${opcao('pendente', 'Pendentes', metaStatus)}${opcao('atrasada', 'Atrasadas', metaStatus)}${opcao('feita', 'Feitas', metaStatus)}</select></div>
+      <section class="bloco"><h2><span>${metaAba === 'reforcos' ? 'Reforços pelo desempenho' : 'Principais'}</span></h2>
+        <div class="scroll"><table class="meta">${linhas.length ? colunas + linhas.join('') : ''}</table></div>
+        ${linhas.length ? '' : '<div class="tarefa mu">Nenhuma atividade nesta meta.</div>'}</section>
+      ${formExtras()}${db.agenda.length ? '' : importador}`;
   },
 
   fila() {
@@ -845,6 +871,7 @@ document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   const { tab: t, acao, id, ver, semana: sem, nota, escolher, visao: v, abrir, excluir } = b.dataset;
   if (nota) { temaSel = nota; grupoSel = null; irPara(); desenhar(); scrollTo(0, 0); }
+  if (b.dataset.metaAba) { metaAba = b.dataset.metaAba; desenhar(); }
   if (ver) { diaSel = ver; desenhar(); }
   if (sem) { semana = diaSel = sem; desenhar(); }
   if (t) { tab = t; imgs['f-questao'] = []; irPara(); desenhar(); }
@@ -910,6 +937,8 @@ document.addEventListener('change', async e => {
     await atualizar('agenda', ev.id, { feitos, feito: feitos.length === todas.length });
     desenhar();
   }
+  if (el.id === 'meta-tipo') { metaTipo = el.value; desenhar(); }
+  if (el.id === 'meta-status') { metaStatus = el.value; desenhar(); }
   if (el.id === 'sel-dia' && el.value) { semana = diaSel = el.value; desenhar(); }
   if (el.id === 'arq-agenda') {
     try { await importarAgenda(JSON.parse(await el.files[0].text())); desenhar(); }
