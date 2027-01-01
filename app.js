@@ -592,7 +592,7 @@ const telas = {
     const colunas = '<tr><th></th><th>#</th><th>Atividade</th><th>Tipo</th><th>Prioridade</th><th>Tempo</th><th>Desemp.</th><th>Ações</th></tr>';
     const minutosDe = txt => { const m = String(txt || '').match(/^(?:(\d+)\s*h)?\s*(\d+)?/); return (+m[1] || 0) * 60 + (+m[2] || 0); };
     const prioridadeDe = (texto, peso) => `${texto || '—'}<div>${estrelas(peso)}</div>`;
-    const registrar = no => `<button data-acao="registrar" data-id="${no ? no.id : ''}">Registrar bateria</button>`;
+    const registrar = no => `<button class="bat" data-acao="registrar" data-id="${no ? no.id : ''}">Registrar bateria</button>`;
     const celulas = (titulo, sub, tipo, prio, min, desempenho, acoes) => `<td class="titulo"><strong>${titulo}</strong><div class="mu">${sub}</div></td>
       <td><span class="tipo">${esc(tipo)}</span></td><td>${prio}</td><td class="quando">${min ? `${String(min / 60 | 0).padStart(2, '0')}h${String(min % 60).padStart(2, '0')}` : '—'}</td><td>${nota(desempenho)}</td><td><div class="acoes">${acoes}</div></td>`;
 
@@ -606,7 +606,7 @@ const telas = {
         marca: `<input type="checkbox" class="caixa" data-feito="${t.ev.id}" data-chave="${esc(t.chave)}" ${t.feito ? 'checked' : ''} ${t.bateria ? 'disabled title="Feito: há bateria registrada"' : ''} aria-label="Feito: ${esc(t.titulo)}">`,
         corpo: celulas(esc(t.titulo), `${esc(t.meta.Disciplina || (t.no ? raizDe(t.no).nome : '—'))}${t.meta.Ref || t.codigo ? ' · ' + esc(t.meta.Ref || t.codigo) : ''}${t.nota.replace(/https?:\/\/\S+/g, '').trim() ? `<br>${links(t.nota.replace(t.link || /$^/, '').trim())}` : ''}`,
           tipoDe(t), prioridadeDe(t.meta.Prioridade ? esc(t.meta.Prioridade) : selo(t.no), t.meta['Relevância'] || t.no?.peso), min,
-          ult ? ult.acertos / ult.total * 100 : parseFloat(String(t.meta.Desempenho || '').replace(',', '.')), abrir + registrar(t.no)) };
+          ult ? ult.acertos / ult.total * 100 : parseFloat(String(t.meta.Desempenho || '').replace(',', '.')), (abrir || '<span class="vaga"></span>') + registrar(t.no)) };
     };
     const linhaReforco = ({ n, st, quando }) => {
       const atrasado = st.proxima < hoje(), min = db.baterias.filter(b => b.node_id === n.id).reduce((x, b) => x + (b.minutos || 0), 0), { titulo, codigo } = partesNome(n);
