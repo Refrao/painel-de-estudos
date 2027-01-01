@@ -204,7 +204,8 @@ const atividades = e => {
   const comLink = [...desc.matchAll(/^([A-Z]\d{2}) ([^:\n]*):\s*(https?:\S+)/gm)].map(([, codigo, titulo, link]) => ({ codigo, titulo, link }));
   const url = desc.match(/https?:\/\/\S+/)?.[0] || '';
   const codigos = comLink.length ? comLink : [...new Set(desc.match(/\b[A-Z]\d{2}\b/g) || [])].filter(c => achar(c) || /^[PIRLBGESAMQD]/.test(c)).map(codigo => ({ codigo, link: url }));
-  const itens = codigos.length ? codigos : [{ codigo: '', link: url }];
+  const ref = meta.Ref?.match(/\.([A-Z]\d{2})$/)?.[1];
+  const itens = codigos.length ? codigos : [{ codigo: ref && achar(ref) ? ref : '', link: url }];
   return itens.map((i, k) => {
     const no = i.codigo && achar(i.codigo);
     // "Área – Tópico" vira só o tópico: a área já aparece embaixo
@@ -588,49 +589,63 @@ const telas = {
     const duracao = min => min ? `${String(min / 60 | 0).padStart(2, '0')}h ${String(min % 60).padStart(2, '0')}m` : '—';
     const nota = v => v == null || isNaN(v) ? '—' : `<span class="nota-pct ${v >= 80 ? 'boa' : 'fraca'}">${String(Math.round(v * 10) / 10).replace('.', ',')}%</span>`;
     const baterias = (no, desde) => db.baterias.filter(b => b.node_id === no.id && b.data >= desde);
-    const colunas = '<tr><th></th><th>#</th><th>Dia</th><th>Disciplina</th><th>Tipo</th><th>Título</th><th>Prioridade</th><th>Relevância</th><th>Tempo</th><th>Desempenho</th><th>Código</th></tr>';
+    const colunas = '<tr><th></th><th>#</th><th>Atividade</th><th>Tipo</th><th>Prioridade</th><th>Tempo</th><th>Desemp.</th><th>Ações</th></tr>';
+    const minutosDe = txt => { const m = String(txt || '').match(/^(?:(\d+)\s*h)?\s*(\d+)?/); return (+m[1] || 0) * 60 + (+m[2] || 0); };
+    const prioridadeDe = (texto, peso) => `${texto || '—'}<div>${estrelas(peso)}</div>`;
+    const registrar = no => `<button data-acao="registrar" data-id="${no ? no.id : ''}">Registrar bateria</button>`;
+    const celulas = (titulo, sub, tipo, prio, min, desempenho, acoes) => `<td class="titulo"><strong>${titulo}</strong><div class="mu">${sub}</div></td>
+      <td><span class="tipo">${esc(tipo)}</span></td><td>${prio}</td><td class="quando">${min ? `${String(min / 60 | 0).padStart(2, '0')}h${String(min % 60).padStart(2, '0')}` : '—'}</td><td>${nota(desempenho)}</td><td><div class="acoes">${acoes}</div></td>`;
 
-    const linhaItem = (t, k) => {
-      const s = situacao(t), bs = t.no ? baterias(t.no, t.ev.data) : [], ult = [...bs].sort((a, b) => a.data.localeCompare(b.data)).at(-1);
-      const desempenho = ult ? ult.acertos / ult.total * 100 : parseFloat(String(t.meta.Desempenho || '').replace(',', '.'));
-      return `<tr class="${s}"><td><input type="checkbox" class="caixa" data-feito="${t.ev.id}" data-chave="${esc(t.chave)}" ${t.feito ? 'checked' : ''} ${t.bateria ? 'disabled title="Feito: há bateria registrada"' : ''} aria-label="Feito: ${esc(t.titulo)}"></td>
-        <td><span class="num">${k + 1}</span></td><td class="quando">${dia(t.ev.data)}${s === 'atrasada' ? '<br><small>atrasada</small>' : ''}</td>
-        <td>${esc(t.meta.Disciplina || (t.no ? raizDe(t.no).nome : '—'))}</td><td><span class="tipo">${esc(tipoDe(t))}</span></td>
-        <td class="titulo">${t.link ? `<a href="${esc(t.link)}" target="_blank" rel="noopener">${esc(t.titulo)} ↗</a>` : esc(t.titulo)}
-          ${t.no ? `<button class="link mu" data-acao="registrar" data-id="${t.no.id}">Registrar ${esc(t.codigo)}</button>` : ''}${t.nota ? `<div class="mu nota-tarefa">${links(t.nota)}</div>` : ''}</td>
-        <td>${t.meta.Prioridade ? esc(t.meta.Prioridade) : selo(t.no) || '—'}</td><td>${estrelas(t.meta['Relevância'] || t.no?.peso)}</td>
-        <td>${bs.some(b => b.minutos) ? duracao(bs.reduce((x, b) => x + (b.minutos || 0), 0)) : esc(t.meta.Tempo || '—')}</td><td>${nota(desempenho)}</td>
-        <td class="mu">${esc(t.meta.Ref || t.codigo || '—')}</td></tr>`;
+    const linhaItem = t => {
+      const bs = t.no ? baterias(t.no, t.ev.data) : [], ult = [...bs].sort((a, b) => a.data.localeCompare(b.data)).at(-1);
+      const min = bs.reduce((x, b) => x + (b.minutos || 0), 0) || minutosDe(t.meta.Tempo);
+      const erros = !t.link && tipoDe(t) === 'Revisão' && /erro/i.test(`${t.meta.Ref || ''} ${t.titulo}`);
+      const abrir = t.link ? `<a class="botao pri" href="${esc(t.link)}" target="_blank" rel="noopener">Caderno de questões ↗</a>`
+        : erros ? `<button class="erros" data-acao="${t.no ? 'ver-erros' : 'caderno-erros'}" data-id="${t.no ? t.no.id : ''}">Caderno de erros</button>` : '';
+      return { data: t.ev.data, classe: situacao(t), min, nome: t.titulo,
+        marca: `<input type="checkbox" class="caixa" data-feito="${t.ev.id}" data-chave="${esc(t.chave)}" ${t.feito ? 'checked' : ''} ${t.bateria ? 'disabled title="Feito: há bateria registrada"' : ''} aria-label="Feito: ${esc(t.titulo)}">`,
+        corpo: celulas(esc(t.titulo), `${esc(t.meta.Disciplina || (t.no ? raizDe(t.no).nome : '—'))}${t.meta.Ref || t.codigo ? ' · ' + esc(t.meta.Ref || t.codigo) : ''}${t.nota.replace(/https?:\/\/\S+/g, '').trim() ? `<br>${links(t.nota.replace(t.link || /$^/, '').trim())}` : ''}`,
+          tipoDe(t), prioridadeDe(t.meta.Prioridade ? esc(t.meta.Prioridade) : selo(t.no), t.meta['Relevância'] || t.no?.peso), min,
+          ult ? ult.acertos / ult.total * 100 : parseFloat(String(t.meta.Desempenho || '').replace(',', '.')), abrir + registrar(t.no)) };
     };
-    const linhaReforco = ({ n, st, quando }, k) => {
-      const atrasado = st.proxima < hoje(), min = db.baterias.filter(b => b.node_id === n.id).reduce((x, b) => x + (b.minutos || 0), 0);
-      return `<tr class="${atrasado ? 'atrasada' : 'pendente'}"><td><span class="ponto"></span></td><td><span class="num">${k + 1}</span></td>
-        <td class="quando">${dia(quando)}${atrasado ? '<br><small>atrasada</small>' : ''}</td><td>${esc(raizDe(n).nome)}</td><td><span class="tipo">Revisão</span></td>
-        <td class="titulo">${esc(partesNome(n).titulo)} <button class="link mu" data-acao="ver-erros" data-id="${n.id}">Ver erros</button> <button class="link mu" data-acao="registrar" data-id="${n.id}">Registrar ${esc(partesNome(n).codigo)}</button></td>
-        <td>${selo(n) || '—'}</td><td>${estrelas(n.peso)}</td><td>${duracao(min)}</td><td>${nota(st.atual == null ? null : st.atual * 100)}</td><td class="mu">${esc(partesNome(n).codigo || '—')}</td></tr>`;
+    const linhaReforco = ({ n, st, quando }) => {
+      const atrasado = st.proxima < hoje(), min = db.baterias.filter(b => b.node_id === n.id).reduce((x, b) => x + (b.minutos || 0), 0), { titulo, codigo } = partesNome(n);
+      return { data: quando, classe: atrasado ? 'atrasada' : 'pendente', min, nome: titulo, marca: '<span class="ponto"></span>',
+        corpo: celulas(esc(titulo), `${esc(raizDe(n).nome)}${codigo ? ' · ' + esc(codigo) : ''}`, 'Revisão', prioridadeDe(selo(n), n.peso), min,
+          st.atual == null ? null : st.atual * 100, `<button class="erros" data-acao="ver-erros" data-id="${n.id}">Caderno de erros</button>${registrar(n)}`) };
     };
+    // um quadro por dia, com a numeração seguindo pela semana inteira
+    const quadros = lista => [...new Set(lista.map(l => l.data))].sort().map(d => {
+      const doDia = lista.filter(l => l.data === d), min = doDia.reduce((x, l) => x + l.min, 0);
+      return `<section class="bloco"><h2><span>${dia(d)}${doDia.some(l => l.classe === 'atrasada') ? ' <small class="bad">atrasada</small>' : ''}</span>
+        <small>${doDia.length} ${doDia.length > 1 ? 'atividades' : 'atividade'}${min ? ` · ${min} min` : ''}</small></h2>
+        <div class="scroll"><table class="meta">${colunas}${doDia.map(l => `<tr class="${l.classe}"><td>${l.marca}</td><td class="num">${l.numero}</td>${l.corpo}</tr>`).join('')}</table></div></section>`;
+    }).join('');
 
     const tipos = [...new Set([...itens.map(tipoDe), ...(reforcos.length ? ['Revisão'] : [])])].sort();
     if (!tipos.includes(metaTipo)) metaTipo = '';
     const passa = (tipo, s) => (!metaTipo || tipo === metaTipo) && (!metaStatus || s === metaStatus);
-    const linhas = metaAba === 'reforcos'
-      ? reforcos.filter(r => passa('Revisão', r.st.proxima < hoje() ? 'atrasada' : 'pendente')).map(linhaReforco)
-      : itens.map((t, k) => passa(tipoDe(t), situacao(t)) ? linhaItem(t, k) : '').filter(Boolean);
+    const ordem = (a, b) => a.data.localeCompare(b.data);
+    const todas = (metaAba === 'reforcos' ? reforcos.map(linhaReforco) : itens.map(t => ({ ...linhaItem(t), tipo: tipoDe(t) }))).sort(ordem).map((l, k) => ({ ...l, numero: k + 1 }));
+    const linhas = todas.filter(l => passa(l.tipo || 'Revisão', l.classe));
+    const proximo = todas.find(l => l.classe !== 'feita');
     const feitas = itens.filter(t => t.feito).length;
     const primeira = db.agenda.map(e => e.data).sort()[0];
     const numero = primeira ? Math.round((Date.parse(seg) - Date.parse(segundaDe(primeira))) / 6048e5) + 1 : 0;
     const opcao = (v, rotulo, sel) => `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc(rotulo)}</option>`;
-    const aba = (v, rotulo, n) => `<button class="aba-meta ${metaAba === v ? 'on' : ''}" data-meta-aba="${v}" aria-pressed="${metaAba === v}">${rotulo}<span>${n}</span></button>`;
+    const aba = (v, rotulo, n) => `<button class="aba-meta ${metaAba === v ? 'on' : ''}" data-meta-aba="${v}" aria-pressed="${metaAba === v}">${rotulo} · ${n}</button>`;
     return `<div class="titulo-tela"><div><h1>${numero > 0 ? `Meta ${numero}` : 'Meta semanal'}</h1>
-          <div class="mu">${dm(seg)} a ${dm(dom)}${itens.length ? ` · ${feitas} de ${itens.length} feitas` : ''}</div></div><div class="row">
+          <div class="mu">${dm(seg)} a ${dm(dom)}${itens.length ? ` · ${feitas} de ${itens.length} feitas` : ''}</div>
+          ${itens.length ? `<div class="progresso andamento"><i style="width:${Math.round(feitas / itens.length * 100)}%"></i></div>` : ''}</div><div class="row">
         <button data-semana="${somaDias(seg, -7)}" aria-label="Semana anterior">← Semana</button>
         <button data-semana="${hoje()}">Semana atual</button><button data-semana="${somaDias(seg, 7)}" aria-label="Próxima semana">Semana →</button></div></div>
+      ${proximo ? `<section class="foco"><div><div class="mu">${fim ? 'Bloco em andamento' : 'Próximo bloco de 50 min'}</div><div class="nome">${proximo.numero}. ${esc(proximo.nome)}</div></div>
+        <div class="row"><span id="relogio" role="timer">${relogioTexto()}</span>
+        <button class="pri" data-acao="timer">${fim ? 'Pausar' : restante > 0 && restante < 3000 ? 'Continuar' : 'Iniciar 50 min'}</button></div></section>` : ''}
       <div class="row barra-meta">${aba('atividades', 'Atividades', itens.length)}${aba('reforcos', 'Reforços', reforcos.length)}
         <select id="meta-tipo" aria-label="Tipo">${opcao('', 'Todos os tipos', metaTipo)}${tipos.map(t => opcao(t, t, metaTipo)).join('')}</select>
         <select id="meta-status" aria-label="Status">${opcao('', 'Todos os status', metaStatus)}${opcao('pendente', 'Pendentes', metaStatus)}${opcao('atrasada', 'Atrasadas', metaStatus)}${opcao('feita', 'Feitas', metaStatus)}</select></div>
-      <section class="bloco"><h2><span>${metaAba === 'reforcos' ? 'Reforços pelo desempenho' : 'Principais'}</span></h2>
-        <div class="scroll"><table class="meta">${linhas.length ? colunas + linhas.join('') : ''}</table></div>
-        ${linhas.length ? '' : '<div class="tarefa mu">Nenhuma atividade nesta meta.</div>'}</section>
+      ${linhas.length ? quadros(linhas) : '<div class="vazio">Nenhuma atividade nesta meta.</div>'}
       ${formExtras()}${db.agenda.length ? '' : importador}`;
   },
 
@@ -855,7 +870,7 @@ function desenhar() {
 function relogio() {
   if (!fim) return;
   restante = Math.max(0, Math.round((fim - Date.now()) / 1000));
-  if (!restante) { fim = 0; clearInterval(timer); if (tab === 'fila') desenhar(); return; }
+  if (!restante) { fim = 0; clearInterval(timer); if (tab === 'fila' || tab === 'plano') desenhar(); return; }
   const el = $('#relogio');
   if (el) el.textContent = relogioTexto();
 }
@@ -876,6 +891,7 @@ document.addEventListener('click', async e => {
   if (sem) { semana = diaSel = sem; desenhar(); }
   if (t) { tab = t; imgs['f-questao'] = []; irPara(); desenhar(); }
   if (acao === 'ver-erros') { grupoSel = null; temaSel = id; filtroWiki = ''; limparFiltros(); irPara(); tab = 'caderno'; desenhar(); scrollTo(0, 0); }
+  if (acao === 'caderno-erros') { grupoSel = null; temaSel = null; filtroWiki = ''; limparFiltros(); irPara(); tab = 'caderno'; desenhar(); scrollTo(0, 0); }
   if (acao === 'registrar') {
     const no = tudo.nodes.find(x => x.id === id); // pela enciclopédia o tema pode ser de outro edital
     if (no && no.edital_id !== atual) { atual = no.edital_id; guardarEscolha(); }

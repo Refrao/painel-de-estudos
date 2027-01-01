@@ -241,18 +241,23 @@ button.perigo{border-color:#6b2f37;color:#ffa3aa;background:none}button.perigo:d
 .indice details.sub{margin-left:12px;border-left:1px solid var(--sel2);padding-left:4px}.indice details.sub>summary{padding:7px 8px}
 .sub-topo{border:0;background:none;padding:0;min-height:32px;display:inline-flex;gap:8px;align-items:center;font-weight:700}
 .arvore tr.no-sub td.titulo{padding-left:calc(10px + var(--nivel) * 18px)}.arvore tr.sub-linha td:first-child{padding-left:calc(10px + var(--nivel) * 18px)}
+.andamento{width:230px;margin-top:8px}
 .barra-meta{gap:10px;margin:0}.barra-meta select{width:auto}.barra-meta select#meta-tipo{margin-left:auto}
-.aba-meta{display:inline-flex;align-items:center;gap:8px;border-radius:999px}.aba-meta span{background:var(--sel2);border-radius:999px;padding:0 8px;font-size:12px}
-.aba-meta.on{border-color:var(--ac);color:var(--tx)}
-.meta{width:100%;min-width:1080px;border-collapse:collapse;font-size:13px}
-.meta th{text-align:left;color:var(--mu);font-weight:600}.meta th,.meta td{padding:9px 10px;border-top:1px solid var(--ln);vertical-align:middle}
-.meta td:first-child,.meta th:first-child{padding-left:20px;width:44px}
-.meta .caixa{width:18px;height:18px}.meta .ponto{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--mu)}
-.meta tr.atrasada .ponto{background:#ff9aa2}.meta tr.atrasada small,.meta tr.atrasada .quando{color:#ff9aa2}
-.meta tr.feita td.titulo{color:var(--mu);text-decoration:line-through}.meta tr.feita td.titulo button{text-decoration:none}
-.meta .num{display:inline-block;min-width:26px;text-align:center;border:1px solid var(--ln2);border-radius:6px;padding:2px 4px}
-.meta .tipo{display:inline-block;border:1px solid var(--ln2);border-radius:999px;padding:2px 10px;white-space:nowrap}
-.meta .quando{white-space:nowrap}.meta td.titulo{min-width:260px}.meta td.titulo button{font-size:12px;min-height:0;padding:0;margin-left:8px}
-.estrelas{color:#c3ccda;letter-spacing:1px;white-space:nowrap}.estrelas i{font-style:normal;color:var(--ln2)}
+.aba-meta{border-radius:999px}.aba-meta.on{border-color:var(--ac);background:var(--sel);color:var(--tx)}
+.bloco>h2 small{font-size:13px;font-weight:400;color:var(--tx2)}.bloco>h2 small.bad{color:var(--bad);margin-left:8px}
+.meta{width:100%;min-width:1040px;border-collapse:collapse;font-size:13px;table-layout:fixed}
+.meta th{text-align:left;color:var(--mu);font-weight:400;font-size:12px}.meta th,.meta td{padding:10px 12px;border-top:1px solid var(--ln);vertical-align:middle}
+.meta td:first-child,.meta th:first-child{padding-left:20px;width:48px}.meta th:nth-child(2){width:48px}.meta th:nth-child(2),.meta td.num{color:var(--mu)}
+.meta .caixa{width:20px;height:20px}.meta .ponto{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--mu)}
+.meta tr.atrasada .ponto{background:#ff9aa2}.meta tr.atrasada td.num{color:#ff9aa2}
+.meta td.titulo strong{font-size:14px}.meta tr.feita td.titulo strong{color:var(--mu);text-decoration:line-through}
+.meta .tipo{display:inline-block;border:1px solid var(--ln2);border-radius:999px;padding:3px 10px;white-space:nowrap}
+.meta .quando{white-space:nowrap}
+.meta .acoes{display:flex;gap:8px;white-space:nowrap}.meta th:nth-child(4){width:108px}.meta th:nth-child(5){width:130px}.meta th:nth-child(6){width:72px}.meta th:nth-child(7){width:80px}.meta th:last-child{width:336px}
+.meta .acoes{justify-content:flex-start}.meta td.titulo{overflow-wrap:anywhere}
+.meta .acoes button,.meta .acoes .botao{display:inline-flex;align-items:center;justify-content:center;min-height:38px;padding:0 14px;border-radius:8px;font-size:13px}
+.meta .acoes .botao{background:var(--ac);color:#0b1020;font-weight:700;text-decoration:none;min-width:162px}
+.meta .acoes button.erros{background:#f7c46c;border-color:#f7c46c;color:#231703;font-weight:700;min-width:162px}
+.estrelas{color:#f7c46c;letter-spacing:1px;white-space:nowrap}.estrelas i{font-style:normal;color:var(--mu)}
 .nota-pct{display:inline-block;padding:2px 9px;border-radius:999px;font-weight:700;white-space:nowrap}
 .nota-pct.boa{background:#203d2c;color:#7fdc9a}.nota-pct.fraca{background:#47301f;color:#ffb783}
