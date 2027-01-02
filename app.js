@@ -243,6 +243,11 @@ const formatoDe = q => !q.alternativas ? '' : q.alternativas.length === 2 ? 'ce'
 const gabaritoDe = q => q.alternativas && q.gabarito != null ? (formatoDe(q) === 'ce' ? q.alternativas[q.gabarito] : letra(q.gabarito)) : '';
 const imagensDe = q => (q.imagens || []).filter(i => /^data:image\/(png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=]+$/.test(i.src))
   .map(i => `<img class="anexo" src="${i.src}" style="width:${+i.size || 320}px" alt="Imagem da definição">`).join('');
+// banca e ano ficam separados; cartões antigos ("FGV 2017" num campo só) são lidos como FGV + 2017
+const bancaDe = q => (q.banca || '').replace(/\s+(19|20)\d\d$/, '').trim();
+const anoDe = q => q.ano || (q.banca || '').match(/\s((?:19|20)\d\d)$/)?.[1] || '';
+const bancaAno = q => [bancaDe(q), anoDe(q)].filter(Boolean).join(' ');
+
 // imagens dos dois formulários (novo erro e edição)
 const imgs = { 'f-questao': [], 'f-editar-q': [] };
 const listaImagens = id => imgs[id].map((im, i) => `<div class="miniatura">
@@ -251,7 +256,8 @@ const listaImagens = id => imgs[id].map((im, i) => `<div class="miniatura">
   <label class="row">Tamanho<input type="range" min="160" max="600" step="20" value="${im.size}" data-tamanho="${i}" aria-label="Tamanho da imagem ${i + 1}"></label></div>`).join('');
 const camposQuestao = (idForm, q = {}) => `<div class="linha-campos">
     <label class="largo">Assunto (vira uma tag)<input name="assunto" list="assuntos" maxlength="120" required placeholder="Ex.: Semidistribuição de Solomonoff" value="${esc(q.assunto ? legivel(q.assunto) : '')}"></label>
-    <label>Banca e ano (opcional)<input name="banca" list="bancas" maxlength="40" placeholder="Ex.: Cebraspe 2025" value="${esc(q.banca)}"></label>
+    <label>Banca (opcional)<input name="banca" list="bancas" maxlength="40" placeholder="Ex.: Cebraspe" value="${esc(bancaDe(q))}"></label>
+    <label>Ano (opcional)<input name="ano" inputmode="numeric" maxlength="4" placeholder="Ex.: 2025" value="${esc(anoDe(q))}"></label>
     <label>ID da questão (opcional)<input name="ref" type="text" placeholder="Ex.: 3843010" value="${esc(q.ref)}"></label></div>
   <datalist id="bancas">${bancas().map(b => `<option value="${esc(b)}">`).join('')}</datalist>
   <datalist id="assuntos">${assuntos().map(t => `<option value="${esc(legivel(t))}">`).join('')}</datalist>
@@ -532,7 +538,7 @@ const unicas = nodes => {
   return lista.filter(x => casa(x.q) && doEditalFiltrado(x.q, x.n));
 };
 
-const bancas = () => [...new Set(tudo.nodes.flatMap(n => (n.questoes || []).map(q => q.banca)).filter(Boolean))].sort();
+const bancas = () => [...new Set(tudo.nodes.flatMap(n => (n.questoes || []).map(bancaDe)).filter(Boolean))].sort();
 const chaveQ = x => `${x.n.id}:${x.i}`;
 // cada questão aparece uma vez, mesmo estando em vários cadernos
 const errosWiki = () => {
@@ -540,7 +546,7 @@ const errosWiki = () => {
   tudo.nodes.filter(n => !wikiNo || n.id === wikiNo).forEach(n => (n.questoes || []).forEach((q, i) => { if (!lista.some(x => mesma(x.q, q))) lista.push({ q, i, n }); }));
   return lista.filter(x => doEditalFiltrado(x.q, x.n));
 };
-const passaFiltros = ({ q, n }) => casa(q) && (!wf.disc || raizDe(n).nome === wf.disc) && (!wf.banca || q.banca === wf.banca)
+const passaFiltros = ({ q, n }) => casa(q) && (!wf.disc || raizDe(n).nome === wf.disc) && (!wf.banca || bancaDe(q) === wf.banca)
   && (wf.status === 'todos' || (wf.status === 'dominados') === !!q.dominado);
 const ultimaVez = q => [...(q.datas || []), ...(q.revisoes || []).map(r => r.d)].sort().at(-1);
 const revisadoHa = q => {
@@ -548,7 +554,7 @@ const revisadoHa = q => {
   return d == null ? 'Sem data' : qtd <= 0 ? `${verbo} hoje` : `${verbo} há ${qtd} ${qtd === 1 ? 'dia' : 'dias'}`;
 };
 const situacaoQ = q => { const r = (q.revisoes || []).at(-1); return q.dominado ? 'Dominado' : r && (!r.ok || r.duvida) ? 'Em revisão' : ''; };
-const cabecaErro = ({ q, n }) => `<div class="row erro-topo"><strong>${esc(raizDe(n).nome)} › ${esc(nomeAssunto(q.assunto))}</strong>${linkID(q)}${q.vezes > 1 ? `<span class="mu">repetida ${q.vezes}x</span>` : ''}${q.banca ? `<span class="mu">${esc(q.banca)}</span>` : ''}
+const cabecaErro = ({ q, n }) => `<div class="row erro-topo"><strong>${esc(raizDe(n).nome)} › ${esc(nomeAssunto(q.assunto))}</strong>${linkID(q)}${q.vezes > 1 ? `<span class="mu">repetida ${q.vezes}x</span>` : ''}${bancaAno(q) ? `<span class="mu">${esc(bancaAno(q))}</span>` : ''}
   <span class="etq etq-motivo" data-m="${esc(q.motivo || '')}">${NOMES[q.motivo] || 'Sem motivo'}</span><span class="mu">${revisadoHa(q)}${situacaoQ(q) ? ' · ' + situacaoQ(q) : ''}</span></div>`;
 const definicaoDe = q => `<div class="rotulo-def">Definição certa</div>${q.comentario ? `<div class="definicao">${rico(q.comentario)}</div>` : '<p class="mu">Sem definição ainda.</p>'}${imagensDe(q)}`;
 const botoesRevisao = ({ q, i }) => `<div class="erro-acoes"><button class="rev-errei" data-wiki="r-errei" data-q="${i}">Errei de novo</button>
@@ -559,7 +565,7 @@ const erradoDe = q => q.erro ? `<div class="o-erro"><div class="rotulo-def">O qu
 const cartaoErro = x => {
   const { q, i, n } = x, k = chaveQ(x), aqui = n.id === temaSel; // o número da questão se repete entre cadernos
   const editando_ = aqui && editQ === i, esconder = wikiModo === 'ativa' && !reveladas.has(k);
-  const busca = semAcento([caminho(n), q.ref, q.banca, q.assunto && legivel(q.assunto), textoRico(q.comentario), textoRico(q.erro), textoRico(artigoDe(q.assunto)?.texto)].join(' '));
+  const busca = semAcento([caminho(n), q.ref, bancaAno(q), q.assunto && legivel(q.assunto), textoRico(q.comentario), textoRico(q.erro), textoRico(artigoDe(q.assunto)?.texto)].join(' '));
   const corpo = editando_ ? formEditar(q, i)
     : esconder ? `<div><button data-wiki="revelar" data-k="${k}">Mostrar definição</button></div>`
     : `<div>${definicaoDe(q)}</div>${aqui && anotando === i ? `<form id="f-erro" data-q="${i}">${campoRico('erro', 'O que errei', 'errei', q.erro)}<button class="pri">Salvar</button></form>`
@@ -894,7 +900,7 @@ function lerCartao(r) {
   const ref = String(r.id || r.ref || '').replace(/^q/, '').match(/^\d+$/)?.[0] || '';
   const datas = (Array.isArray(r.ds) ? r.ds : [r.d]).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d));
   return { ref, datas: datas.length ? datas : [hoje()], assunto: textoDe(r.ass || r.assunto), codigo: textoDe(r.codigo).toUpperCase(),
-    banca: [textoDe(r.banca), textoDe(String(r.ano || ''))].filter(Boolean).join(' '), url: textoDe(r.url),
+    banca: textoDe(r.banca).replace(/\s+(19|20)\d\d$/, ''), ano: textoDe(String(r.ano || '')) || textoDe(r.banca).match(/\s((?:19|20)\d\d)$/)?.[1] || '', url: textoDe(r.url),
     comentario: textoDe(r.comentario), erro: textoDe(r.erro), marcada: textoDe(r.marc), gabarito: textoDe(r.gab),
     motivo: MOTIVOS.find(m => chaveMotivo(m) === chaveMotivo(r.motivo)) || '', vezes: Math.max(1, parseInt(r.v) || 1) };
 }
@@ -930,7 +936,7 @@ function previaCartoes(texto) {
     .map(n => `<option value="${n.id}" ${n.id === marcado ? 'selected' : ''}>${esc(caminho(n))}</option>`).join('')}</optgroup>`).join('')}<option value="pular">Não importar</option>`;
   alvo_.innerHTML = cartoesImp.map((c, i) => { const { no, ja } = topicoDoCartao(c);
     return `<div class="linha-imp"><div><strong>${c.ref ? '#' + c.ref + ' · ' : ''}${esc(c.assunto || 'Sem assunto')}</strong>
-      <div class="mu">${esc([c.banca, c.comentario ? 'com definição' : 'sem definição', ja ? 'já cadastrada: só completa' : ''].filter(Boolean).join(' · '))}</div></div>
+      <div class="mu">${esc([[c.banca, c.ano].filter(Boolean).join(' '), c.comentario ? 'com definição' : 'sem definição', ja ? 'já cadastrada: só completa' : ''].filter(Boolean).join(' · '))}</div></div>
       <select data-cartao="${i}" aria-label="Tópico do cartão ${i + 1}">${opcoesImp(no?.id)}</select></div>`; }).join('')
     + `<div class="row"><button type="button" class="pri" data-acao="importar-cartoes">Importar ${cartoesImp.length} ${cartoesImp.length === 1 ? 'cartão' : 'cartões'}</button></div>`;
 }
@@ -945,14 +951,14 @@ async function importarCartoes() {
     const resposta = { ...(c.marcada && { respMarcada: c.marcada }), ...(c.gabarito && { respGabarito: c.gabarito }) };
     // completa o que está vazio; o que você já escreveu não muda
     const completar = q => { const datas = [...new Set([...(q.datas || []), ...c.datas])].sort();
-      return { ...resposta, ...q, datas, vezes: Math.max(q.vezes || 1, c.vezes), banca: q.banca || c.banca, comentario: q.comentario || c.comentario,
+      return { ...resposta, ...q, datas, vezes: Math.max(q.vezes || 1, c.vezes), banca: q.banca || c.banca, ano: anoDe(q) || c.ano, comentario: q.comentario || c.comentario,
         erro: q.erro || c.erro, motivo: q.motivo || c.motivo, dominado: datas.length > (q.datas || []).length ? false : q.dominado }; };
     if (donos.length) {
       for (const n of donos) await atualizar('nodes', n.id, { questoes: n.questoes.map(q => mesmaRef(q) ? completar(q) : q) });
       completados++;
     } else {
       const no = tudo.nodes.find(n => n.id === escolhas[i]);
-      const q = { ...resposta, assunto: padronizar(c.assunto || partesNome(no).titulo), ref: c.ref, uid: crypto.randomUUID(), banca: c.banca, comentario: c.comentario,
+      const q = { ...resposta, assunto: padronizar(c.assunto || partesNome(no).titulo), ref: c.ref, uid: crypto.randomUUID(), banca: c.banca, ano: c.ano, comentario: c.comentario,
         erro: c.erro, motivo: c.motivo, imagens: [], datas: c.datas, vezes: c.vezes, editais: [no.edital_id] };
       await atualizar('nodes', no.id, { questoes: [...(no.questoes || []), q] });
       novos++;
@@ -1153,7 +1159,7 @@ document.addEventListener('submit', async e => {
       const no = tudo.nodes.find(x => x.id === d.node_id);
       const ref = idLimpo(d.ref), lista = [...(no.questoes || [])];
       const pos = ref ? lista.findIndex(q => idLimpo(q.ref) === ref) : -1, antes = lista[pos];
-      const questao = { ...antes, assunto, ref, banca: d.banca?.trim() || antes?.banca || '', dominado: false, motivo: d.motivo || antes?.motivo || '', comentario: d.comentario || antes?.comentario || '',
+      const questao = { ...antes, assunto, ref, banca: d.banca?.trim() || (antes && bancaDe(antes)) || '', ano: d.ano?.trim() || (antes && anoDe(antes)) || '', dominado: false, motivo: d.motivo || antes?.motivo || '', comentario: d.comentario || antes?.comentario || '',
         erro: d.erro || antes?.erro || '', imagens: imgs['f-questao'].length ? imgs['f-questao'] : antes?.imagens || [] };
       // data de cada vez que o erro foi cadastrado (questões antigas não têm)
       questao.datas = [...(antes?.datas || []), hoje()];
@@ -1174,7 +1180,7 @@ document.addEventListener('submit', async e => {
       // mesma tag com outra grafia: vale a correção digitada
       const assunto = antes.assunto && chaveTag(d.assunto) === chaveTag(antes.assunto) ? tagDe(d.assunto) : padronizar(d.assunto);
       if (!assunto) return alert('Escreva o assunto.');
-      const comum = { assunto, banca: (d.banca || '').trim(), ref: idLimpo(d.ref), comentario: d.comentario, erro: d.erro, imagens: imgs['f-editar-q'] };
+      const comum = { assunto, banca: (d.banca || '').trim(), ano: (d.ano || '').trim(), ref: idLimpo(d.ref), comentario: d.comentario, erro: d.erro, imagens: imgs['f-editar-q'] };
       if ('enunciado' in d) comum.enunciado = d.enunciado;
       if (!comum.ref) comum.uid = antes.uid || crypto.randomUUID(); // liga as cópias de uma questão sem ID
       comum.editais = [...new Set([...editaisDe(antes, no), ...tudo.nodes.filter(n => cadernosEdit.includes(n.id) && n.id !== no.id).map(n => n.edital_id)])];
