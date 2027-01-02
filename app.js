@@ -890,12 +890,37 @@ const ehFolha = n => !tudo.nodes.some(f => f.parent_id === n.id);
 const idCaderno = url => String(url || '').match(/cadernos?\/(\d+)/i)?.[1] || '';
 const textoDe = v => typeof v === 'string' ? v.trim() : '';
 const chaveMotivo = v => chaveTag(textoDe(v));
+// texto do JSON → HTML da Enciclopédia: parágrafos, **negrito**, listas com "- " e tabelas com barras (| a | b |)
+const mdParaHtml = t => {
+  const inline = x => esc(x).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+  const celulas = l => l.replace(/^\||\|$/g, '').split('|').map(c => c.trim());
+  const ehSep = l => /^\|?[\s:|-]+\|?$/.test(l) && l.includes('-');
+  const linhas = String(t).replace(/\r/g, '').split('\n'), out = [];
+  let i = 0;
+  while (i < linhas.length) {
+    const l = linhas[i].trim();
+    if (!l) { i++; continue; }
+    if (l.startsWith('|')) {
+      const bloco = [];
+      while (i < linhas.length && linhas[i].trim().startsWith('|')) bloco.push(linhas[i++].trim());
+      const cab = bloco.length > 1 && ehSep(bloco[1]);
+      const lin = (r, tag) => `<tr>${celulas(r).map(c => `<${tag}>${inline(c)}</${tag}>`).join('')}</tr>`;
+      out.push(`<table>${cab ? `<thead>${lin(bloco[0], 'th')}</thead>` : ''}<tbody>${bloco.slice(cab ? 2 : 0).filter(r => !ehSep(r)).map(r => lin(r, 'td')).join('')}</tbody></table>`);
+    } else if (/^[-•]\s+/.test(l)) {
+      const itens = [];
+      while (i < linhas.length && /^[-•]\s+/.test(linhas[i].trim())) itens.push(linhas[i++].trim().replace(/^[-•]\s+/, ''));
+      out.push(`<ul>${itens.map(x => `<li>${inline(x)}</li>`).join('')}</ul>`);
+    } else { out.push(`<p>${inline(l)}</p>`); i++; }
+  }
+  return HTML + out.join('');
+};
+const textoParaRico = v => !v ? '' : v.startsWith(HTML) ? v : mdParaHtml(v);
 function lerCartao(r) {
   const ref = String(r.id || r.ref || '').replace(/^q/, '').match(/^\d+$/)?.[0] || '';
   const datas = (Array.isArray(r.ds) ? r.ds : [r.d]).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d));
   return { ref, datas: datas.length ? datas : [hoje()], assunto: textoDe(r.ass || r.assunto), codigo: textoDe(r.codigo).toUpperCase(),
     banca: textoDe(r.banca).replace(/\s+(19|20)\d\d$/, ''), ano: textoDe(String(r.ano || '')) || textoDe(r.banca).match(/\s((?:19|20)\d\d)$/)?.[1] || '', url: textoDe(r.url),
-    comentario: textoDe(r.comentario), erro: textoDe(r.erro), marcada: textoDe(r.marc), gabarito: textoDe(r.gab),
+    comentario: textoParaRico(textoDe(r.comentario)), erro: textoParaRico(textoDe(r.erro)), marcada: textoDe(r.marc), gabarito: textoDe(r.gab),
     motivo: MOTIVOS.find(m => chaveMotivo(m) === chaveMotivo(r.motivo)) || '', vezes: Math.max(1, parseInt(r.v) || 1) };
 }
 // tópico: questão já cadastrada > código informado > link do caderno no plano do dia > nome igual ao assunto

@@ -293,3 +293,10 @@ button.novo-erro{position:fixed;right:24px;bottom:24px;border-radius:999px;z-ind
 .editar-erro{font-size:13px;padding:5px 12px;min-height:0}
 .linha-imp{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--ln)}.linha-imp select{max-width:460px}#imp-previa>.row{margin-top:10px}
 .erro .o-erro .definicao{font-size:17px;line-height:1.5}
+
+.definicao{overflow-x:auto}.definicao:has(table){max-width:none}
+.definicao>p{margin:0 0 10px}
+.definicao table,.caixa-rica table{width:100%;border-collapse:collapse;margin:10px 0;font-size:15px}
+.definicao th,.definicao td,.caixa-rica th,.caixa-rica td{padding:10px 14px 10px 0;text-align:left;border:0;border-bottom:1px solid var(--ln2);vertical-align:top}
+.definicao th,.caixa-rica th{font-weight:700}
+.definicao th,.caixa-rica th{color:var(--tx,#e8ebf2);font-size:15px;text-transform:none;letter-spacing:0}
