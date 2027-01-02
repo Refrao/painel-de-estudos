@@ -47,11 +47,12 @@ function estado(node, baterias, dataRef = hoje()) {
 
 // Revisão de cada questão do caderno: errou 1ª vez = 7 dias; errou de novo = 3; acertou ao refazer = dobra.
 function proximaQuestao(q) {
+  if (q.dominado) return null; // saiu da fila de revisão
   const ev = [...(q.datas || []).map(d => ({ d, ok: false })), ...(q.revisoes || [])]
     .sort((a, b) => a.d.localeCompare(b.d));
   if (!ev.length) return null;
   let i = 0;
-  ev.forEach(e => i = !i ? (e.ok ? 14 : REGRAS.intervaloInicial) : e.ok ? Math.min(REGRAS.maximo, i * 2) : REGRAS.minimo);
+  ev.forEach(e => i = e.duvida ? i || REGRAS.intervaloInicial : !i ? (e.ok ? 14 : REGRAS.intervaloInicial) : e.ok ? Math.min(REGRAS.maximo, i * 2) : REGRAS.minimo);
   return somaDias(ev.at(-1).d, i);
 }
 
