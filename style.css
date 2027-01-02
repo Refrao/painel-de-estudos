@@ -300,3 +300,4 @@ button.novo-erro{position:fixed;right:24px;bottom:24px;border-radius:999px;z-ind
 .definicao th,.definicao td,.caixa-rica th,.caixa-rica td{padding:10px 14px 10px 0;text-align:left;border:0;border-bottom:1px solid var(--ln2);vertical-align:top}
 .definicao th,.caixa-rica th{font-weight:700}
 .definicao th,.caixa-rica th{color:var(--tx,#e8ebf2);font-size:15px;text-transform:none;letter-spacing:0}
+.definicao .katex{font-size:1.05em}.katex-display{overflow-x:auto;overflow-y:hidden;padding:2px 0}

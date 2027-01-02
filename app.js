@@ -996,6 +996,47 @@ document.addEventListener('change', async e => {
   if (e.target.id === 'arq-cartoes' && e.target.files[0]) previaCartoes(await e.target.files[0].text());
 });
 
+/* ---------- fórmulas (KaTeX) ----------
+   Escreva $x^2$ ou \(x^2\) na linha; $$...$$ ou \[...\] em bloco. "R$ 10" e "US$ 5" não contam como fórmula.
+   Nas tabelas use \mid ou \lvert x \rvert em vez de | (a barra separa colunas). */
+const FORMULA = /\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)|(?<![\w\\$])\$(?!\s)([^$\n]+?)(?<!\s)\$(?![\w$])/g;
+function matematica(raiz) {
+  if (!window.katex || !raiz) return;
+  const andar = document.createTreeWalker(raiz, NodeFilter.SHOW_TEXT, { acceptNode: n =>
+    (n.data.includes('$') || n.data.includes('\\')) && !n.parentElement.closest('[contenteditable],textarea,input,script,style,.katex') ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT });
+  const nos = [];
+  while (andar.nextNode()) nos.push(andar.currentNode);
+  for (const no of nos) {
+    FORMULA.lastIndex = 0;
+    if (!FORMULA.test(no.data)) continue;
+    FORMULA.lastIndex = 0;
+    const frag = document.createDocumentFragment();
+    let fim = 0, m;
+    while ((m = FORMULA.exec(no.data))) {
+      const bloco = m[1] ?? m[2], tex = bloco ?? m[3] ?? m[4];
+      frag.append(no.data.slice(fim, m.index));
+      const el = document.createElement('span');
+      try { el.innerHTML = katex.renderToString(tex, { displayMode: bloco != null, throwOnError: false, trust: false }); }
+      catch { el.textContent = m[0]; }
+      frag.append(el);
+      fim = m.index + m[0].length;
+    }
+    frag.append(no.data.slice(fim));
+    no.replaceWith(frag);
+  }
+}
+{
+  const app = document.getElementById('app');
+  let agendado = false;
+  const obs = new MutationObserver(() => {
+    if (agendado) return;
+    agendado = true;
+    requestAnimationFrame(() => { agendado = false; obs.disconnect(); matematica(app); obs.observe(app, { childList: true, subtree: true }); });
+  });
+  obs.observe(app, { childList: true, subtree: true });
+  window.addEventListener('load', () => matematica(app)); // o KaTeX carrega depois do app
+}
+
 /* ---------- desenho ---------- */
 function filtrarFila() {
   const linhas = [...document.querySelectorAll('.topicos tr[data-busca]')];
