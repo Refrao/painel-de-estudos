@@ -441,11 +441,16 @@ const seletorCadernos = () => {
   const tema = id => tudo.nodes.find(x => x.id === id);
   const livres = tudo.nodes.filter(n => !tudo.nodes.some(f => f.parent_id === n.id) && !cadernosEdit.includes(n.id))
     .sort((a, b) => caminho(a).localeCompare(caminho(b), 'pt'));
-  const grupos = [...new Set(livres.map(n => raizDe(n).nome))];
+  // separado por edital: primeiro o do filtro da Enciclopédia ou, sem filtro, o do caderno da questão
+  const primeiro = filtroWiki || tema(cadernosEdit[0])?.edital_id || atual;
+  const grupos = [...tudo.editais].sort((a, b) => (b.id === primeiro) - (a.id === primeiro) || porNome(a, b)).flatMap(e => {
+    const doE = livres.filter(n => n.edital_id === e.id);
+    return [...new Set(doE.map(n => raizDe(n).nome))].map(m => ({ rotulo: `${e.nome} · ${m}`, temas: doE.filter(n => raizDe(n).nome === m) }));
+  });
   return `<span class="rotulo">Cadernos em que a questão aparece</span><div class="row">
     ${cadernosEdit.map(id => `<span class="caderno-tag">${esc(tema(id).nome)}${cadernosEdit.length > 1 ? `<button type="button" data-sair-caderno="${id}" aria-label="Tirar de ${esc(tema(id).nome)}">×</button>` : ''}</span>`).join('')}
     <select class="novo-caderno" aria-label="Adicionar a outro caderno"><option value="">+ Adicionar a outro caderno</option>
-    ${grupos.map(g => `<optgroup label="${esc(g)}">${livres.filter(n => raizDe(n).nome === g).map(n => `<option value="${n.id}">${esc(n.nome)}</option>`).join('')}</optgroup>`).join('')}</select></div>`;
+    ${grupos.map(g => `<optgroup label="${esc(g.rotulo)}">${g.temas.map(n => `<option value="${n.id}">${esc(n.nome)}</option>`).join('')}</optgroup>`).join('')}</select></div>`;
 };
 
 const cartaoQuestao = (q, i, n) => {
