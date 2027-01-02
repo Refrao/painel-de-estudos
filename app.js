@@ -437,6 +437,28 @@ const menorData = datas => datas.filter(Boolean).sort()[0] || null;
 // a mesma questão em cadernos diferentes: mesmo ID do TEC ou, sem ID, o mesmo identificador interno
 const mesma = (a, b) => b.ref ? idLimpo(a.ref) === idLimpo(b.ref) : !!b.uid && a.uid === b.uid;
 let cadernosEdit = []; // cadernos marcados na questão em edição
+// busca digitada: todas as palavras precisam aparecer no edital ou no caminho do tema
+const buscarCadernos = texto => {
+  const termos = semAcento(texto).split(/\s+/).filter(Boolean);
+  if (!termos.length) return '';
+  const nomeE = n => tudo.editais.find(e => e.id === n.edital_id)?.nome || '';
+  const primeiro = filtroWiki || tudo.nodes.find(x => x.id === cadernosEdit[0])?.edital_id || atual;
+  const achados = tudo.nodes.filter(n => !tudo.nodes.some(f => f.parent_id === n.id) && !cadernosEdit.includes(n.id))
+    .filter(n => { const onde = semAcento(`${nomeE(n)} ${caminho(n)}`); return termos.every(t => onde.includes(t)); })
+    .sort((a, b) => (b.edital_id === primeiro) - (a.edital_id === primeiro) || caminho(a).localeCompare(caminho(b), 'pt'));
+  if (!achados.length) return '<div class="mu">Nenhum tema encontrado.</div>';
+  return achados.slice(0, 20).map(n => `<button type="button" data-add-caderno="${n.id}"><strong>${esc(n.nome)}</strong><span class="mu">${esc(nomeE(n))} · ${esc(raizDe(n).nome)}</span></button>`).join('')
+    + (achados.length > 20 ? `<div class="mu">Mais ${achados.length - 20}. Continue digitando.</div>` : '');
+};
+// Enter na busca escolhe o primeiro resultado em vez de salvar a questão
+document.addEventListener('input', e => {
+  if (e.target.classList.contains('busca-caderno')) e.target.closest('.cadernos').querySelector('.achados').innerHTML = buscarCadernos(e.target.value);
+});
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || !e.target.classList.contains('busca-caderno')) return;
+  e.preventDefault();
+  e.target.closest('.cadernos').querySelector('[data-add-caderno]')?.click();
+});
 const seletorCadernos = () => {
   const tema = id => tudo.nodes.find(x => x.id === id);
   const livres = tudo.nodes.filter(n => !tudo.nodes.some(f => f.parent_id === n.id) && !cadernosEdit.includes(n.id))
@@ -449,6 +471,8 @@ const seletorCadernos = () => {
   });
   return `<span class="rotulo">Cadernos em que a questão aparece</span><div class="row">
     ${cadernosEdit.map(id => `<span class="caderno-tag">${esc(tema(id).nome)}${cadernosEdit.length > 1 ? `<button type="button" data-sair-caderno="${id}" aria-label="Tirar de ${esc(tema(id).nome)}">×</button>` : ''}</span>`).join('')}
+    <input type="search" class="busca-caderno" placeholder="Digite para buscar por código ou nome" aria-label="Buscar caderno" autocomplete="off">
+    <div class="achados" aria-live="polite"></div>
     <select class="novo-caderno" aria-label="Adicionar a outro caderno"><option value="">+ Adicionar a outro caderno</option>
     ${grupos.map(g => `<optgroup label="${esc(g.rotulo)}">${g.temas.map(n => `<option value="${n.id}">${esc(n.nome)}</option>`).join('')}</optgroup>`).join('')}</select></div>`;
 };
@@ -927,6 +951,7 @@ document.addEventListener('click', async e => {
     aviso.id = excluir;
   }
   if ('desfazer' in b.dataset && aviso) { const f = aviso.desfazer; tirarAviso(); await f(); }
+  if (b.dataset.addCaderno) { cadernosEdit.push(b.dataset.addCaderno); b.closest('.cadernos').innerHTML = seletorCadernos(); }
   if (b.dataset.sairCaderno) { cadernosEdit = cadernosEdit.filter(x => x !== b.dataset.sairCaderno); b.closest('.cadernos').innerHTML = seletorCadernos(); }
   if (b.dataset.tirar != null) {
     const form = b.closest('form'); imgs[form.id].splice(+b.dataset.tirar, 1);
