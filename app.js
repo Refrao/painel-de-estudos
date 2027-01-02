@@ -278,6 +278,8 @@ let artigoTag = null; // tag cujo artigo está aberto; fora isso a tela mostra o
 let grupoSel = null; // matéria aberta com todas as suas questões
 const fq = { assunto: '', motivo: '', formato: '' };
 const fechados = new Set(); // grupos de assunto recolhidos
+let wikiFechada = true; // ao entrar na Enciclopédia, árvore e grupos começam recolhidos
+const fecharWiki = () => { wikiFechada = true; tudo.nodes.forEach(n => (n.questoes || []).forEach(q => fechados.add(q.assunto || ''))); };
 const filtrando = () => Object.values(fq).some(Boolean);
 // edital em que o erro foi cadastrado; nas questões antigas, o do próprio tópico
 const editaisDe = (q, n) => q.editais?.length ? q.editais : [n.edital_id];
@@ -834,10 +836,10 @@ const telas = {
       const subs = [...new Set(lista.map(t => niveis(t)[nivel]).filter(Boolean))].sort(porNome);
       return lista.filter(t => niveis(t).length === nivel).map(verbete).join('') + subs.map(p => {
         const dele = lista.filter(t => niveis(t)[nivel] === p);
-        return `<details class="sub" ${dele.includes(n) && !grupoSel ? 'open' : ''}><summary>${esc(p.nome)}<span class="conta">${unicas(dele).length || ''}</span></summary>${arvoreMateria(dele, nivel + 1)}</details>`;
+        return `<details class="sub" ${!wikiFechada && dele.includes(n) && !grupoSel ? 'open' : ''}><summary>${esc(p.nome)}<span class="conta">${unicas(dele).length || ''}</span></summary>${arvoreMateria(dele, nivel + 1)}</details>`;
       }).join('');
     };
-    const indice = materias.map(m => `<details ${m === (grupoSel || raizDe(n).nome) ? 'open' : ''}><summary data-materia="${esc(m)}" class="${m === grupoSel ? 'on' : ''}" title="Ver todas as questões de ${esc(m)}">${esc(m)}<span class="conta">${unicas(temas.filter(t => raizDe(t).nome === m)).length || ''}</span></summary>
+    const indice = materias.map(m => `<details ${!wikiFechada && m === (grupoSel || raizDe(n).nome) ? 'open' : ''}><summary data-materia="${esc(m)}" class="${m === grupoSel ? 'on' : ''}" title="Ver todas as questões de ${esc(m)}">${esc(m)}<span class="conta">${unicas(temas.filter(t => raizDe(t).nome === m)).length || ''}</span></summary>
       ${arvoreMateria(temas.filter(t => raizDe(t).nome === m))}</details>`).join('');
     return `<div class="wiki"><div class="principal">${artigoTag ? paginaArtigo(artigoTag) : grupoSel ? materia(grupoSel, temas) : artigo(n)}</div>
       <aside aria-label="Filtros e tópicos"><input id="busca" type="search" placeholder="Buscar na enciclopédia" aria-label="Buscar na enciclopédia">
@@ -914,13 +916,14 @@ const irPara = () => { artigoTag = null; editQ = anotando = null; editando = fal
 document.addEventListener('click', async e => {
   const b = e.target.closest('button'); if (!b) return;
   const { tab: t, acao, id, ver, semana: sem, nota, escolher, visao: v, abrir, excluir } = b.dataset;
-  if (nota) { temaSel = nota; grupoSel = null; irPara(); desenhar(); scrollTo(0, 0); }
+  if (nota) { wikiFechada = false; temaSel = nota; grupoSel = null; irPara(); desenhar(); scrollTo(0, 0); }
   if (b.dataset.metaAba) { metaAba = b.dataset.metaAba; desenhar(); }
   if (ver) { diaSel = ver; desenhar(); }
   if (sem) { semana = diaSel = sem; desenhar(); }
+  if (t === 'caderno') fecharWiki();
   if (t) { tab = t; imgs['f-questao'] = []; irPara(); desenhar(); }
-  if (acao === 'ver-erros') { grupoSel = null; temaSel = id; filtroWiki = ''; limparFiltros(); irPara(); tab = 'caderno'; desenhar(); scrollTo(0, 0); }
-  if (acao === 'caderno-erros') { grupoSel = null; temaSel = null; filtroWiki = ''; limparFiltros(); irPara(); tab = 'caderno'; desenhar(); scrollTo(0, 0); }
+  if (acao === 'ver-erros') { wikiFechada = false; grupoSel = null; temaSel = id; filtroWiki = ''; limparFiltros(); irPara(); tab = 'caderno'; desenhar(); scrollTo(0, 0); }
+  if (acao === 'caderno-erros') { fecharWiki(); grupoSel = null; temaSel = null; filtroWiki = ''; limparFiltros(); irPara(); tab = 'caderno'; desenhar(); scrollTo(0, 0); }
   if (acao === 'registrar') {
     const no = tudo.nodes.find(x => x.id === id); // pela enciclopédia o tema pode ser de outro edital
     if (no && no.edital_id !== atual) { atual = no.edital_id; guardarEscolha(); }
@@ -1163,7 +1166,7 @@ document.addEventListener('click', async e => {
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-materia]'); if (!t || grupoSel === t.dataset.materia) return;
   e.preventDefault();
-  grupoSel = t.dataset.materia; irPara(); desenhar(); scrollTo(0, 0);
+  wikiFechada = false; grupoSel = t.dataset.materia; irPara(); desenhar(); scrollTo(0, 0);
 });
 document.addEventListener('input', e => {
   const el = e.target;
