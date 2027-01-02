@@ -612,7 +612,9 @@ const abertosSub = new Set(); // níveis intermediários abertos na aba Edital (
 const ocultos = new Set(); // exclusões que ainda podem ser desfeitas
 
 /* ---------- o que estudar ---------- */
-let visao = 'lista', escolhido = null, restante = 3000, buscaFila = '', disciplina = '';
+let visao = 'lista', escolhido = null, restante = 3000, buscaFila = '', faixa = '';
+const gruposFechados = new Set(); // matérias recolhidas na Performance
+const META = 80; // desempenho alvo, em %
 const relogioTexto = () => restante ? `${String(restante / 60 | 0).padStart(2, '0')}:${String(restante % 60).padStart(2, '0')}` : 'Concluído!';
 
 const telas = {
@@ -710,18 +712,57 @@ const telas = {
     if (!f.length) return '<h1>Performance por tópico</h1>' + vazio;
     const sel = f.find(x => x.n.id === escolhido && !x.p.concluido) || f.find(x => !x.p.concluido) || f[0];
     escolhido = sel.n.id;
-    const disciplinas = [...new Set(f.map(x => raizDe(x.n).nome))].sort((a, b) => a.localeCompare(b, 'pt'));
-    if (!disciplinas.includes(disciplina)) disciplina = '';
-    const linhas = f.map(x => {
-      const { n, st } = x, { codigo, titulo } = partesNome(n), s = sit(x);
-      const min = db.baterias.filter(b => b.node_id === n.id).reduce((t, b) => t + b.minutos, 0);
-      return `<tr class="sit${s}" data-busca="${esc(semAcento(codigo + ' ' + titulo))}" data-disc="${esc(raizDe(n).nome)}">
-        <td class="situacao">${['Atrasada', 'Para hoje', '', 'Concluído'][s]}</td><td>${esc(codigo)}</td>
-        <td class="titulo"><button class="link" data-acao="registrar" data-id="${n.id}" title="Registrar bateria">${esc(titulo)}</button></td>
-        <td>${esc(raizDe(n).nome)}</td><td>${br(x.p.data)}</td><td class="estrelas" aria-label="${n.peso} de 5">${'★'.repeat(n.peso)}<span>${'☆'.repeat(5 - n.peso)}</span></td>
-        <td>${String(min / 60 | 0).padStart(2, '0')}h ${String(min % 60).padStart(2, '0')}m</td>
-        <td>${st.ultima ? pct(st.recente) : 'Sem dados'}</td></tr>`;
-    }).join('');
+    // desempenho de cada tópico em % (média das últimas sessões); sem bateria = sem dados
+    const perf = x => x.st.ultima ? Math.round(x.st.recente * 100) : null;
+    const faixaDe = v => v == null ? 'sem' : v < 60 ? 'baixa' : v < META ? 'media' : 'boa';
+    const tempoDe = n => { const m = db.baterias.filter(b => b.node_id === n.id).reduce((t, b) => t + b.minutos, 0); return `${String(m / 60 | 0).padStart(2, '0')}h ${String(m % 60).padStart(2, '0')}m`; };
+    const itensP = f.map(x => { const { codigo, titulo } = partesNome(x.n), v = perf(x);
+      return { x, n: x.n, codigo, titulo, v, fx: faixaDe(v), raiz: raizDe(x.n), sit: sit(x) }; });
+    const media = l => { const d = l.filter(i => i.v != null); return d.length ? Math.round(d.reduce((t, i) => t + i.v, 0) / d.length) : null; };
+    const comDados = itensP.filter(i => i.v != null);
+    const conta = k => itensP.filter(i => i.fx === k).length;
+    const mapa = [...new Map(itensP.map(i => [i.raiz.id, i.raiz])).values()];
+    const fracos = comDados.filter(i => i.v < META).sort((a, b) => b.n.peso * (META - b.v) - a.n.peso * (META - a.v)).slice(0, 3);
+    const semBateria = itensP.filter(i => i.v == null).map(i => i.codigo);
+    const cartaoFaixa = (k, rotulo, cor) => `<button class="cartao-faixa ${faixa === k ? 'on' : ''}" data-acao="faixa" data-id="${k}" aria-pressed="${faixa === k}">
+      <strong class="${cor}">${conta(k)}</strong><span>${rotulo}</span></button>`;
+    const grupos = mapa.map(r => ({ r, its: itensP.filter(i => i.raiz.id === r.id), m: media(itensP.filter(i => i.raiz.id === r.id)) }))
+      .sort((a, b) => (a.m ?? 101) - (b.m ?? 101) || a.r.nome.localeCompare(b.r.nome, 'pt'));
+    const corDe = fx => ({ baixa: 'c-bad', media: 'c-warn', boa: 'c-ok', sem: 'c-mu' })[fx];
+    const painelLista = `
+      <div class="perf-cartoes">
+        <div class="cartao-faixa fixo"><strong>${media(itensP) == null ? '—' : media(itensP) + '%'}</strong><span>Média dos tópicos com dados · ${comDados.length} de ${itensP.length}</span></div>
+        ${cartaoFaixa('baixa', 'Abaixo de 60%', 'c-bad')}${cartaoFaixa('media', `De 60% a ${META - 1}%`, 'c-warn')}${cartaoFaixa('boa', `${META}% ou mais`, 'c-ok')}
+      </div>
+      <div class="perf-topo">
+        <section class="card perf-mapa"><h2>Mapa do edital</h2>
+          ${grupos.map(g => `<div class="mapa-linha"><span class="mapa-nome">${esc(g.r.nome)}</span><div class="mapa-tiles">${g.its.map(i =>
+            `<button class="tile ${i.fx}" data-acao="tile" data-id="${esc(i.codigo)}" title="${esc(i.codigo + ' ' + i.titulo)}: ${i.v == null ? 'sem dados' : i.v + '%'}" aria-label="${esc(i.codigo + ' ' + i.titulo)}: ${i.v == null ? 'sem dados' : i.v + '%'}"><strong>${esc(i.codigo)}</strong><span>${i.v == null ? '—' : i.v + '%'}</span></button>`).join('')}</div></div>`).join('')}
+        </section>
+        <section class="card perf-fracos"><div><h2>Onde melhorar primeiro</h2><div class="mu">Abaixo de ${META}%, pesando a distância da meta pelo peso</div></div>
+          ${fracos.map((i, k) => `<button class="fraco" data-acao="tile" data-id="${esc(i.codigo)}"><strong class="num">${k + 1}</strong>
+            <span class="fraco-txt">${esc(i.codigo)} ${esc(i.titulo)}<br><span class="mu">Faltam ${META - i.v} pontos · peso ${i.n.peso}</span></span><strong class="${corDe(i.fx)}">${i.v}%</strong></button>`).join('')
+            || '<div class="mu">Nenhum tópico abaixo da meta ainda.</div>'}
+          ${semBateria.length ? `<div class="mu">Ainda sem bateria: ${esc(semBateria.slice(0, 10).join(', '))}${semBateria.length > 10 ? ` e mais ${semBateria.length - 10}` : ''}</div>` : ''}
+        </section>
+      </div>
+      <div class="row barra-busca"><input id="busca-fila" type="search" placeholder="Buscar por título ou código" aria-label="Buscar tópico" value="${esc(buscaFila)}">
+        ${faixa ? '<button data-acao="faixa" data-id="">Limpar filtro</button>' : ''}</div>
+      ${grupos.map(g => { const fechado = gruposFechados.has(g.r.id); return `<section class="bloco perf-grupo">
+        <button class="grupo-cab" data-acao="abrir-grupo" data-id="${g.r.id}" aria-expanded="${!fechado}"><span class="mu">${fechado ? '▸' : '▾'}</span><strong>${esc(g.r.nome)}</strong>
+          <span class="mu">${g.its.filter(i => i.v != null).length} de ${g.its.length} com dados</span>
+          <span class="barra-perf"><i class="${corDe(faixaDe(g.m))}" style="width:${g.m || 0}%"></i></span><strong class="pct ${corDe(faixaDe(g.m))}">${g.m == null ? '—' : g.m + '%'}</strong></button>
+        <div class="perf-corpo" ${fechado ? 'hidden' : ''}>
+          <div class="perf-linha perf-cab mu"><span>Código</span><span>Tópico</span><span>Peso</span><span>Tempo</span><span>Desempenho</span><span></span></div>
+          ${[...g.its].sort((a, b) => (a.v ?? 101) - (b.v ?? 101)).map(i => `<div class="perf-linha" data-busca="${esc(semAcento(i.codigo + ' ' + i.titulo))}" data-faixa="${i.fx}">
+            <strong class="mu">${esc(i.codigo)}</strong>
+            <div class="perf-tit"><b>${esc(i.titulo)}</b><span class="mu">${i.sit === 0 ? '<i class="c-bad">Atrasada</i> · ' : i.sit === 1 ? '<i class="c-info">Para hoje</i> · ' : i.sit === 3 ? '<i class="c-ok">Concluído</i> · ' : ''}${i.x.p.data ? 'Planejado ' + br(i.x.p.data) : ''}</span></div>
+            <span class="estrelas" role="img" aria-label="Peso ${i.n.peso} de 5">${'★'.repeat(i.n.peso)}<span>${'☆'.repeat(5 - i.n.peso)}</span></span>
+            <span>${tempoDe(i.n)}</span>
+            <div class="perf-barra"><span class="barra-perf"><i class="${corDe(i.fx)}" style="width:${i.v || 0}%"></i></span><strong class="${corDe(i.fx)}">${i.v == null ? 'Sem dados' : i.v + '%'}</strong></div>
+            <button data-acao="registrar" data-id="${i.n.id}">Registrar bateria</button></div>`).join('')}
+        </div></section>`; }).join('')}
+      <div class="rodape mu" id="rodape-fila"></div>`;
     // reforços: cadernos (temas do edital) que têm questões guardadas
     const boosts = db.nodes.map(n => ({ ...n, questoes: (n.questoes || []).filter(q => !q.dominado) })).filter(n => n.questoes.length).map(n => ({ n,
       temas: new Set(n.questoes.map(q => q.assunto || '')).size, quando: menorData(n.questoes.map(proximaQuestao)) }))
@@ -737,11 +778,7 @@ const telas = {
         `<button data-visao="${k}" class="${visao === k ? 'on' : ''}">${v}</button>`).join('')}</div>
       ${visao === 'reforcos' ? `<p class="mu">Clique em um caderno para revisar na Enciclopédia.</p>
         ${boosts.map(cartao).join('') || '<div class="vazio">Nenhum erro cadastrado ainda.</div>'}`
-      : `<div class="row barra-busca"><input id="busca-fila" type="search" placeholder="Buscar por título ou código" aria-label="Buscar tópico" value="${esc(buscaFila)}">
-        <select id="disciplina" aria-label="Filtrar por disciplina"><option value="">Todas as disciplinas</option>${disciplinas.map(d => `<option ${d === disciplina ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select></div>
-        <div class="row legenda"><span><i class="vermelho"></i>Atrasada</span><span><i class="azul"></i>Para hoje</span><span><i class="verde"></i>Concluído</span></div>
-        <section class="bloco"><div class="scroll"><table class="topicos"><tr><th>Situação</th><th>Código</th><th>Título</th><th>Disciplina</th><th>Planejado</th><th>Peso</th><th>Tempo</th><th>Desempenho</th></tr>${linhas}</table></div>
-        <div class="rodape mu" id="rodape-fila"></div></section>`}`;
+      : painelLista}`;
   },
 
   edital() {
@@ -1039,10 +1076,11 @@ function matematica(raiz) {
 
 /* ---------- desenho ---------- */
 function filtrarFila() {
-  const linhas = [...document.querySelectorAll('.topicos tr[data-busca]')];
+  const linhas = [...document.querySelectorAll('.perf-linha[data-busca]')];
   if (!$('#rodape-fila')) return;
   const t = semAcento(buscaFila.trim());
-  linhas.forEach(l => l.hidden = !(l.dataset.busca.includes(t) && (!disciplina || l.dataset.disc === disciplina)));
+  linhas.forEach(l => l.hidden = !(l.dataset.busca.includes(t) && (!faixa || l.dataset.faixa === faixa)));
+  document.querySelectorAll('.perf-grupo').forEach(g => g.hidden = !g.querySelector('.perf-linha[data-busca]:not([hidden])'));
   const n = linhas.filter(l => !l.hidden).length;
   $('#rodape-fila').textContent = n ? `Mostrando ${n} de ${linhas.length} tópicos` : 'Nenhum tópico encontrado.';
 }
@@ -1092,6 +1130,9 @@ document.addEventListener('click', async e => {
   if (t) { tab = t; imgs['f-questao'] = []; irPara(); desenhar(); }
   if (acao === 'ver-erros') { fecharWiki(); wikiNo = temaSel = id; filtroWiki = ''; limparFiltros(); irPara(); tab = 'caderno'; desenhar(); scrollTo(0, 0); }
   if (acao === 'caderno-erros') { fecharWiki(); temaSel = null; filtroWiki = ''; limparFiltros(); irPara(); tab = 'caderno'; desenhar(); scrollTo(0, 0); }
+  if (acao === 'faixa') { faixa = faixa === id ? '' : id; desenhar(); }
+  if (acao === 'tile') { buscaFila = id; faixa = ''; desenhar(); scrollTo(0, 0); $('#busca-fila')?.focus(); }
+  if (acao === 'abrir-grupo') { gruposFechados.has(id) ? gruposFechados.delete(id) : gruposFechados.add(id); desenhar(); }
   if (acao === 'registrar') {
     const no = tudo.nodes.find(x => x.id === id); // pela enciclopédia o tema pode ser de outro edital
     if (no && no.edital_id !== atual) { atual = no.edital_id; guardarEscolha(); }
@@ -1143,7 +1184,6 @@ document.addEventListener('change', async e => {
     fq[el.dataset.fq] = el.value; temaSel = null; irPara();
     desenhar();
   }
-  if (el.id === 'disciplina') { disciplina = el.value; filtrarFila(); }
   if (el.dataset.tag) {
     const tags = tudo.nodes.find(x => x.id === temaSel).tags || [], id = el.dataset.tag;
     await atualizar('nodes', temaSel, { tags: el.checked ? [...tags, id] : tags.filter(t => t !== id) });
