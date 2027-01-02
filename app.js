@@ -267,11 +267,6 @@ const camposQuestao = (idForm, q = {}) => `<div class="linha-campos">
   ${campoRico('erro', 'O que eu errei (opcional)', 'errei', q.erro, 'Ex.: confundi Lasso com Ridge')}
   <fieldset class="motivos"><legend>Motivo da revisão</legend>${MOTIVOS.map(v =>
     `<label class="motivo ${CORES[v]}"><input type="radio" name="motivo" value="${v}" ${v === q.motivo ? 'checked' : ''}><span>${NOMES[v]}</span></label>`).join('')}</fieldset>`;
-const formErro = () => `<section class="card"><h2>Cadastrar erro ou chute consciente</h2><p class="mu">Aparece na Enciclopédia, em "Resumo dos erros".</p>
-  <form id="f-questao" class="f-q"><label>Tópico<select name="node_id" required>${opcoes()}</select></label>${camposQuestao('f-questao')}
-    <div class="mu">Vai para a Enciclopédia com a tag <span class="tag-edital">${esc(tagEdital(atual))}</span></div>
-  <div class="row"><button class="pri">Guardar questão</button><div id="aviso-erro" role="status"></div></div></form></section>`;
-
 /* ---------- enciclopédia ---------- */
 // é comum a todos os editais: ignora o seletor do topo e tem o próprio filtro
 let filtroWiki = '';
@@ -506,7 +501,7 @@ const revisar = async (no, i, tipo) => {
 const novoErro = () => {
   const no = wikiNo && tudo.nodes.find(x => x.id === wikiNo);
   if (no && no.edital_id !== atual) { atual = no.edital_id; guardarEscolha(); }
-  alvo = no ? no.id : null; tab = 'bateria'; desenhar(); $('#f-questao')?.scrollIntoView({ block: 'start' });
+  alvo = no ? no.id : null; tab = 'bateria'; desenhar(); $('#imp')?.scrollIntoView({ block: 'start' });
 };
 document.addEventListener('keydown', e => {
   if (tab !== 'caderno' || e.key.toLowerCase() !== 'n' || e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input,textarea,select,[contenteditable]')) return;
@@ -800,8 +795,7 @@ const telas = {
         ${campo('Dos acertos, quantos foram chute consciente', 'chutes')}
         <div class="aproveitamento" role="status"><span id="msg-ap">Aproveitamento</span><strong id="pct-ap">—</strong></div>
         <button class="pri">Salvar bateria</button></form>
-      ${formErro()}</div>
-      ${importador()}
+      ${importador()}</div>
       <section class="bloco"><h2><span>Histórico</span></h2>${hist.length ? `<div class="scroll"><table><tr><th>Data</th><th>Tópico</th><th>Acertos</th><th>Chutes</th><th>Min</th><th></th></tr>
       ${hist.map(b => `<tr><td>${br(b.data)}</td><td>${esc(caminho(db.nodes.find(n => n.id === b.node_id)))}</td><td>${b.acertos}/${b.total}</td><td>${b.chutes}</td><td>${b.minutos}</td>
       <td><button class="icone x" data-acao="apagar" data-t="baterias" data-id="${b.id}" title="Excluir" aria-label="Excluir bateria">×</button></td></tr>`).join('')}</table></div>`
@@ -863,7 +857,7 @@ const telas = {
       ${lista.length ? resumoTipos(lista) + lista.map(cartaoErro).join('')
         : `<div class="vazio">${todos.length ? 'Nenhum erro com estes filtros.' : 'Nenhum erro cadastrado. Use "+ Novo erro".'}</div>`}
       <div><button class="link mu" data-acao="md">Exportar em Markdown</button></div>
-      <button class="pri novo-erro" data-wiki="novo-erro">+ Novo erro (N)</button>`;
+      <button class="pri novo-erro" data-wiki="novo-erro">Importar erros (N)</button>`;
   },
 
   simulado() {
@@ -936,7 +930,7 @@ function previaCartoes(texto) {
     .map(n => `<option value="${n.id}" ${n.id === marcado ? 'selected' : ''}>${esc(caminho(n))}</option>`).join('')}</optgroup>`).join('')}<option value="pular">Não importar</option>`;
   alvo_.innerHTML = cartoesImp.map((c, i) => { const { no, ja } = topicoDoCartao(c);
     return `<div class="linha-imp"><div><strong>${c.ref ? '#' + c.ref + ' · ' : ''}${esc(c.assunto || 'Sem assunto')}</strong>
-      <div class="mu">${esc([[c.banca, c.ano].filter(Boolean).join(' '), c.comentario ? 'com definição' : 'sem definição', ja ? 'já cadastrada: só completa' : ''].filter(Boolean).join(' · '))}</div></div>
+      <div class="mu">${esc([[c.banca, c.ano].filter(Boolean).join(' '), c.motivo ? NOMES[c.motivo] : 'sem motivo', c.comentario ? 'com definição' : 'sem definição', c.erro ? 'com "o que errei"' : '', ja ? 'já cadastrada: só completa' : ''].filter(Boolean).join(' · '))}</div></div>
       <select data-cartao="${i}" aria-label="Tópico do cartão ${i + 1}">${opcoesImp(no?.id)}</select></div>`; }).join('')
     + `<div class="row"><button type="button" class="pri" data-acao="importar-cartoes">Importar ${cartoesImp.length} ${cartoesImp.length === 1 ? 'cartão' : 'cartões'}</button></div>`;
 }
@@ -944,8 +938,10 @@ async function importarCartoes() {
   const escolhas = cartoesImp.map((c, i) => $(`[data-cartao="${i}"]`).value);
   if (escolhas.some(v => !v)) return alert('Escolha o tópico de todos os cartões (ou "Não importar").');
   let novos = 0, completados = 0;
+  const resumo = [];
   for (const [i, c] of cartoesImp.entries()) {
-    if (escolhas[i] === 'pular') continue;
+    const rotulo = `<strong>${c.ref ? '#' + c.ref + ' · ' : ''}${esc(c.assunto || 'Sem assunto')}</strong>`;
+    if (escolhas[i] === 'pular') { resumo.push(`${rotulo}<div class="mu">Não importado</div>`); continue; }
     const mesmaRef = q => c.ref ? idLimpo(q.ref) === c.ref : chaveTag(q.assunto || '') === chaveTag(c.assunto) && q.comentario === c.comentario;
     const donos = tudo.nodes.filter(n => (n.questoes || []).some(mesmaRef));
     const resposta = { ...(c.marcada && { respMarcada: c.marcada }), ...(c.gabarito && { respGabarito: c.gabarito }) };
@@ -956,17 +952,20 @@ async function importarCartoes() {
     if (donos.length) {
       for (const n of donos) await atualizar('nodes', n.id, { questoes: n.questoes.map(q => mesmaRef(q) ? completar(q) : q) });
       completados++;
+      resumo.push(`${rotulo}<div class="mu">Já cadastrado em ${esc(caminho(donos[0]))}: campos vazios completados</div>`);
     } else {
       const no = tudo.nodes.find(n => n.id === escolhas[i]);
       const q = { ...resposta, assunto: padronizar(c.assunto || partesNome(no).titulo), ref: c.ref, uid: crypto.randomUUID(), banca: c.banca, ano: c.ano, comentario: c.comentario,
         erro: c.erro, motivo: c.motivo, imagens: [], datas: c.datas, vezes: c.vezes, editais: [no.edital_id] };
       await atualizar('nodes', no.id, { questoes: [...(no.questoes || []), q] });
       novos++;
+      resumo.push(`${rotulo}<div class="mu">Novo em ${esc(caminho(no))}${c.motivo ? ' · ' + NOMES[c.motivo] : ''}</div>`);
     }
   }
   cartoesImp = [];
   $('#arq-cartoes').value = '';
-  $('#imp-previa').innerHTML = `<p class="ok">${novos} novo(s) e ${completados} já cadastrado(s) completado(s).</p><button type="button" class="link" data-acao="caderno-erros">Ver na Enciclopédia</button>`;
+  $('#imp-previa').innerHTML = `<p class="ok">${novos} novo(s) e ${completados} já cadastrado(s) completado(s).</p>
+    ${resumo.map(r => `<div class="linha-imp"><div>${r}</div></div>`).join('')}<button type="button" class="link" data-acao="caderno-erros">Ver na Enciclopédia</button>`;
 }
 document.addEventListener('change', async e => {
   if (e.target.id === 'arq-cartoes' && e.target.files[0]) previaCartoes(await e.target.files[0].text());
@@ -1108,8 +1107,7 @@ document.addEventListener('change', async e => {
   if (el.classList.contains('novo-caderno') && el.value) { cadernosEdit.push(el.value); el.closest('.cadernos').innerHTML = seletorCadernos(); }
   if (el.classList.contains('arq-q')) { await anexar(el.closest('form'), [...el.files]); el.value = ''; }
   if (el.id === 'arq-imagem') { await inserirImagens([...el.files]); el.value = ''; }
-  // o tópico escolhido na bateria vale também para o cadastro do erro
-  if (el.name === 'node_id' && el.closest('#f-bateria')) $('#f-questao').elements.node_id.value = alvo = el.value;
+  if (el.name === 'node_id' && el.closest('#f-bateria')) alvo = el.value;
   // ID já cadastrado: puxa o que já foi escrito. O tema escolhido não muda, porque a questão pode cair em vários
   if (el.name === 'ref' && el.closest('#f-questao')) {
     const form = el.form, achadas = repetida(idLimpo(el.value)), caixa = form.querySelector('.aviso-repetida');
