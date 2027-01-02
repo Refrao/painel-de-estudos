@@ -130,7 +130,9 @@ const padronizar = texto => {
 };
 // cabeçalho de uma questão guardada: tag do assunto, link no TEC pelo ID e, nas antigas, o enunciado
 const idLimpo = ref => { const t = (ref || '').trim(); return t.match(/\/questoes\/(\d+)/)?.[1] || t.match(/^\D{0,3}(\d+)$/)?.[1] || t; };
-const linkID = q => q.ref ? `<span class="mu">#${esc(idLimpo(q.ref))}</span>` : '';
+const linkID = q => /^\d+$/.test(idLimpo(q.ref))
+  ? `<a href="https://www.tecconcursos.com.br/questoes/${idLimpo(q.ref)}" target="_blank" rel="noopener" title="Abrir a questão no TEC">#${idLimpo(q.ref)} ↗</a>`
+  : q.ref ? `<span class="mu">#${esc(idLimpo(q.ref))}</span>` : '';
 
 const campo = (rotulo, nome, extra = 'type="number" min="0" value="0"') =>
   `<label>${rotulo}<input name="${nome}" ${extra}></label>`;
