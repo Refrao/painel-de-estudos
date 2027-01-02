@@ -243,12 +243,6 @@ const formatoDe = q => !q.alternativas ? '' : q.alternativas.length === 2 ? 'ce'
 const gabaritoDe = q => q.alternativas && q.gabarito != null ? (formatoDe(q) === 'ce' ? q.alternativas[q.gabarito] : letra(q.gabarito)) : '';
 const imagensDe = q => (q.imagens || []).filter(i => /^data:image\/(png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=]+$/.test(i.src))
   .map(i => `<img class="anexo" src="${i.src}" style="width:${+i.size || 320}px" alt="Imagem da definição">`).join('');
-const corpoQuestao = q => `${q.enunciado ? `<p class="texto-q">${esc(q.enunciado)}</p>` : ''}
-  <div class="rotulo-def">Definição certa</div>
-  ${q.comentario ? `<div class="definicao">${rico(q.comentario)}</div>` : `<p class="mu">${gabaritoDe(q) ? 'Gabarito: ' + esc(gabaritoDe(q)) : 'Sem definição ainda. Use o lápis para escrever.'}</p>`}
-  ${imagensDe(q)}
-  ${q.respMarcada || q.respGabarito ? `<p class="mu">${[q.respMarcada && 'Marquei ' + esc(q.respMarcada), q.respGabarito && 'Gabarito ' + esc(q.respGabarito)].filter(Boolean).join(' · ')}</p>` : ''}`;
-
 // imagens dos dois formulários (novo erro e edição)
 const imgs = { 'f-questao': [], 'f-editar-q': [] };
 const listaImagens = id => imgs[id].map((im, i) => `<div class="miniatura">
@@ -262,7 +256,6 @@ const camposQuestao = (idForm, q = {}) => `<div class="linha-campos">
   <datalist id="bancas">${bancas().map(b => `<option value="${esc(b)}">`).join('')}</datalist>
   <datalist id="assuntos">${assuntos().map(t => `<option value="${esc(legivel(t))}">`).join('')}</datalist>
   <div class="aviso-repetida" role="status"></div>
-  ${q.enunciado ? `<label>Enunciado<textarea name="enunciado" rows="4">${esc(q.enunciado)}</textarea></label>` : ''}
   ${campoRico('comentario', 'Definição certa', 'def', q.comentario, 'Escreva a definição. Você pode colar gráficos e tabelas aqui (Ctrl+V).')}
   <div class="anexos"><label class="anexar">+ Anexar imagem<input type="file" accept="image/*" multiple class="arq-q"></label><div class="lista-anexos">${listaImagens(idForm)}</div></div>
   ${campoRico('erro', 'O que eu errei (opcional)', 'errei', q.erro, 'Ex.: confundi Lasso com Ridge')}
@@ -284,8 +277,8 @@ let wikiModo = 'lista';   // 'lista' ou 'ativa' (esconde a definição até pedi
 let wikiBusca = '';
 let sessao = null;        // sessão de erros: uma questão por vez
 const wf = { disc: '', banca: '', status: 'ativos' };
-const abertas = new Set(), reveladas = new Set(); // cartões com a questão aberta / definição revelada
-const fecharWiki = () => { wikiNo = null; sessao = null; abertas.clear(); reveladas.clear(); };
+const reveladas = new Set(); // cartões com a definição revelada na revisão ativa
+const fecharWiki = () => { wikiNo = null; sessao = null; reveladas.clear(); };
 const filtrando = () => Object.values(fq).some(Boolean);
 // edital em que o erro foi cadastrado; nas questões antigas, o do próprio tópico
 const editaisDe = (q, n) => q.editais?.length ? q.editais : [n.edital_id];
@@ -485,25 +478,9 @@ const seletorCadernos = () => {
     ${grupos.map(g => `<optgroup label="${esc(g.rotulo)}">${g.temas.map(n => `<option value="${n.id}">${esc(n.nome)}</option>`).join('')}</optgroup>`).join('')}</select></div>`;
 };
 
-const cartaoQuestao = (q, i, n) => {
-  const outros = tudo.nodes.filter(x => x.id !== n.id && (x.questoes || []).some(y => mesma(y, q))).map(x => ({ n: x }));
-  const aqui = n.id === temaSel; // o número da questão se repete entre cadernos
-  if (aqui && editQ === i) return `<form class="questao f-q" id="f-editar-q" data-q="${i}">${camposQuestao('f-editar-q', q)}
+const formEditar = (q, i) => `<form class="questao f-q" id="f-editar-q" data-q="${i}">${camposQuestao('f-editar-q', q)}
     <div class="cadernos">${seletorCadernos()}</div>
     <div class="row"><button class="pri">Salvar alterações</button><button type="button" data-wiki="cancelar-q">Cancelar</button></div></form>`;
-  return `<article class="questao" data-no="${n.id}">
-    <div class="row linha-etq">${linkID(q)}<span class="etq etq-motivo" data-m="${esc(q.motivo || '')}">${NOMES[q.motivo] || 'Sem motivo'}</span>${editaisDe(q, n).map(id => tudo.editais.find(e => e.id === id)).filter(Boolean).map(e => `<span class="etq etq-edital">${esc(e.nome.replace(/[#_]+/g, ' ').trim())}</span>`).join('')}
-      ${outros.map(x => `<button type="button" class="etq etq-topico" data-nota="${x.n.id}" title="Também está em ${esc(x.n.nome)}">${esc(partesNome(x.n).codigo || x.n.nome.replace(/[#_]+/g, ' ').trim())}</button>`).join('')}
-      ${q.vezes > 1 ? `<span class="etq etq-motivo" data-m="#desconhecimento">repetida ${q.vezes}x</span>` : ''}
-      ${q.datas ? `<span class="mu">${q.datas.map(br).join(', ')}</span>` : ''}<span class="espaco"></span>
-      <button class="icone" data-wiki="editar-q" data-q="${i}" title="Editar" aria-label="Editar questão"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
-      <button class="icone x" data-wiki="apagar-q" data-q="${i}" title="Excluir" aria-label="Excluir questão">×</button></div>
-    ${corpoQuestao(q)}
-    ${aqui && anotando === i ? `<form id="f-erro" data-q="${i}">${campoRico('erro', 'O que errei', 'errei', q.erro)}<button class="pri">Salvar</button></form>`
-      : q.erro ? `<div class="o-erro"><div class="rotulo-def">O que errei</div><div class="definicao">${rico(q.erro)}</div></div>`
-      : `<button class="anotar" data-wiki="anotar" data-q="${i}">+ Anotar o que errei</button>`}
-  </article>`;
-};
 
 const filtrarErros = () => {
   const termo = semAcento(wikiBusca.trim());
@@ -571,23 +548,27 @@ const revisadoHa = q => {
   return d == null ? 'Sem data' : qtd <= 0 ? `${verbo} hoje` : `${verbo} há ${qtd} ${qtd === 1 ? 'dia' : 'dias'}`;
 };
 const situacaoQ = q => { const r = (q.revisoes || []).at(-1); return q.dominado ? 'Dominado' : r && (!r.ok || r.duvida) ? 'Em revisão' : ''; };
-const cabecaErro = ({ q, n }) => `<div class="row erro-topo"><strong>${esc(raizDe(n).nome)} › ${esc(nomeAssunto(q.assunto))}</strong>${q.banca ? `<span class="mu">${esc(q.banca)}</span>` : ''}
+const cabecaErro = ({ q, n }) => `<div class="row erro-topo"><strong>${esc(raizDe(n).nome)} › ${esc(nomeAssunto(q.assunto))}</strong>${linkID(q)}${q.vezes > 1 ? `<span class="mu">repetida ${q.vezes}x</span>` : ''}${q.banca ? `<span class="mu">${esc(q.banca)}</span>` : ''}
   <span class="etq etq-motivo" data-m="${esc(q.motivo || '')}">${NOMES[q.motivo] || 'Sem motivo'}</span><span class="mu">${revisadoHa(q)}${situacaoQ(q) ? ' · ' + situacaoQ(q) : ''}</span></div>`;
-const definicaoDe = q => `<div class="rotulo-def">Definição certa</div>${q.comentario ? `<div class="definicao">${rico(q.comentario)}</div>` : '<p class="mu">Sem definição ainda.</p>'}`;
+const definicaoDe = q => `<div class="rotulo-def">Definição certa</div>${q.comentario ? `<div class="definicao">${rico(q.comentario)}</div>` : '<p class="mu">Sem definição ainda.</p>'}${imagensDe(q)}`;
 const botoesRevisao = ({ q, i }) => `<div class="erro-acoes"><button class="rev-errei" data-wiki="r-errei" data-q="${i}">Errei de novo</button>
   <button class="rev-duvida" data-wiki="r-duvida" data-q="${i}">Dúvida no detalhe</button>
   ${q.dominado ? `<button data-wiki="r-reativar" data-q="${i}">Reativar</button>` : `<button class="rev-ok" data-wiki="r-dominado" data-q="${i}">Dominado</button>`}</div>`;
 
+const erradoDe = q => q.erro ? `<div class="o-erro"><div class="rotulo-def">O que errei</div><div class="definicao">${rico(q.erro)}</div></div>` : '';
 const cartaoErro = x => {
-  const { q, i, n } = x, k = chaveQ(x), aberta = abertas.has(k) || (temaSel === n.id && (editQ === i || anotando === i));
-  const esconder = wikiModo === 'ativa' && !reveladas.has(k);
+  const { q, i, n } = x, k = chaveQ(x), aqui = n.id === temaSel; // o número da questão se repete entre cadernos
+  const editando_ = aqui && editQ === i, esconder = wikiModo === 'ativa' && !reveladas.has(k);
   const busca = semAcento([caminho(n), q.ref, q.banca, q.assunto && legivel(q.assunto), textoRico(q.comentario), textoRico(q.erro), textoRico(artigoDe(q.assunto)?.texto)].join(' '));
+  const corpo = editando_ ? formEditar(q, i)
+    : esconder ? `<div><button data-wiki="revelar" data-k="${k}">Mostrar definição</button></div>`
+    : `<div>${definicaoDe(q)}</div>${aqui && anotando === i ? `<form id="f-erro" data-q="${i}">${campoRico('erro', 'O que errei', 'errei', q.erro)}<button class="pri">Salvar</button></form>`
+      : erradoDe(q) || `<div><button class="anotar" data-wiki="anotar" data-q="${i}">+ Anotar o que errei</button></div>`}`;
   return `<section class="erro" data-no="${n.id}" data-busca="${esc(busca)}"><div class="erro-corpo">${cabecaErro(x)}
-      ${aberta ? '' : esconder ? `<div><button data-wiki="revelar" data-k="${k}">Mostrar definição</button></div>` : `<div>${definicaoDe(q)}</div>`}
-      <div class="row"><button class="link" data-wiki="ver-q" data-k="${k}" aria-expanded="${aberta}">${aberta ? '▾ Fechar questão' : '▸ Ver questão'}</button>${aberta ? '' : `<button class="editar-erro" data-wiki="editar-q" data-q="${i}">✎ Editar</button>`}</div>
-      ${aberta ? `<div class="mu">${esc(caminho(n))}</div>${cartaoQuestao(q, i, n)}<div class="row">
-        ${q.assunto ? `<button data-wiki="artigo-tag" data-g="${esc(q.assunto)}">${artigoDe(q.assunto) ? 'Artigo' : '+ Artigo'}</button>` : ''}
-        <button data-acao="registrar" data-id="${n.id}">Registrar bateria</button></div>` : ''}
+      ${corpo}
+      ${editando_ ? '' : `<div class="row"><button class="editar-erro" data-wiki="editar-q" data-q="${i}">✎ Editar</button>
+        ${q.assunto ? `<button class="editar-erro" data-wiki="artigo-tag" data-g="${esc(q.assunto)}">${artigoDe(q.assunto) ? 'Artigo' : '+ Artigo'}</button>` : ''}
+        <button class="editar-erro" data-wiki="apagar-q" data-q="${i}">Excluir</button></div>`}
     </div>${botoesRevisao(x)}</section>`;
 };
 const resumoTipos = lista => {
@@ -611,8 +592,8 @@ const telaSessao = () => {
   if (!x) return `<div class="titulo-tela"><h1>Sessão de erros</h1></div><div class="vazio">Sessão concluída: ${sessao.feitas} de ${sessao.fila.length} revisadas.</div>
     <div><button class="pri" data-wiki="sair-sessao">Voltar ao caderno</button></div>`;
   return `<div class="titulo-tela"><div><h1>Sessão de erros</h1><div class="mu">Questão ${sessao.pos + 1} de ${sessao.fila.length}</div></div><button data-wiki="sair-sessao">Sair da sessão</button></div>
-    <section class="erro" data-no="${x.n.id}"><div class="erro-corpo">${cabecaErro(x)}<div class="row">${linkID(x.q)}</div>
-      ${sessao.vista ? `<div>${definicaoDe(x.q)}</div>${x.q.erro ? `<div class="o-erro"><div class="rotulo-def">O que errei</div><div class="definicao">${rico(x.q.erro)}</div></div>` : ''}`
+    <section class="erro" data-no="${x.n.id}"><div class="erro-corpo">${cabecaErro(x)}
+      ${sessao.vista ? `<div>${definicaoDe(x.q)}</div>${erradoDe(x.q)}`
         : '<p class="mu">Tente lembrar a definição antes de ver a resposta.</p><div><button class="pri" data-wiki="mostrar-sessao">Mostrar definição</button></div>'}
     </div>${sessao.vista ? botoesRevisao(x) : '<div class="erro-acoes"><button data-wiki="pular">Pular</button></div>'}</section>`;
 };
@@ -1253,7 +1234,6 @@ document.addEventListener('click', async e => {
   if (wiki === 'cancelar-q') editQ = null;
   if (wiki === 'anotar') anotando = i;
   if (wiki === 'motivo') fq.motivo = b.dataset.m;
-  if (wiki === 'ver-q') { const k = b.dataset.k; if (abertas.has(k) || b.getAttribute('aria-expanded') === 'true') { abertas.delete(k); editQ = anotando = null; } else abertas.add(k); }
   if (wiki === 'revelar') reveladas.add(b.dataset.k);
   if (wiki === 'modo') { wikiModo = b.dataset.modo; reveladas.clear(); }
   if (wiki === 'todos-topicos') wikiNo = null;
