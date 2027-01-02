@@ -246,7 +246,8 @@ const imagensDe = q => (q.imagens || []).filter(i => /^data:image\/(png|jpe?g|gi
 const corpoQuestao = q => `${q.enunciado ? `<p class="texto-q">${esc(q.enunciado)}</p>` : ''}
   <div class="rotulo-def">Definição certa</div>
   ${q.comentario ? `<div class="definicao">${rico(q.comentario)}</div>` : `<p class="mu">${gabaritoDe(q) ? 'Gabarito: ' + esc(gabaritoDe(q)) : 'Sem definição ainda. Use o lápis para escrever.'}</p>`}
-  ${imagensDe(q)}`;
+  ${imagensDe(q)}
+  ${q.respMarcada || q.respGabarito ? `<p class="mu">${[q.respMarcada && 'Marquei ' + esc(q.respMarcada), q.respGabarito && 'Gabarito ' + esc(q.respGabarito)].filter(Boolean).join(' · ')}</p>` : ''}`;
 
 // imagens dos dois formulários (novo erro e edição)
 const imgs = { 'f-questao': [], 'f-editar-q': [] };
@@ -813,6 +814,7 @@ const telas = {
         <div class="aproveitamento" role="status"><span id="msg-ap">Aproveitamento</span><strong id="pct-ap">—</strong></div>
         <button class="pri">Salvar bateria</button></form>
       ${formErro()}</div>
+      ${importador()}
       <section class="bloco"><h2><span>Histórico</span></h2>${hist.length ? `<div class="scroll"><table><tr><th>Data</th><th>Tópico</th><th>Acertos</th><th>Chutes</th><th>Min</th><th></th></tr>
       ${hist.map(b => `<tr><td>${br(b.data)}</td><td>${esc(caminho(db.nodes.find(n => n.id === b.node_id)))}</td><td>${b.acertos}/${b.total}</td><td>${b.chutes}</td><td>${b.minutos}</td>
       <td><button class="icone x" data-acao="apagar" data-t="baterias" data-id="${b.id}" title="Excluir" aria-label="Excluir bateria">×</button></td></tr>`).join('')}</table></div>`
@@ -899,6 +901,89 @@ const telas = {
       <section class="bloco"><h2><span>Resultados</span></h2><div class="scroll"><table><tr><th>Data</th><th>Simulado</th><th>Nota líquida</th><th>Por questão</th><th>1ª → última hora</th><th></th></tr>${linhas}</table></div></section>`;
   }
 };
+
+/* ---------- importar cartões de erro (JSON) ----------
+   Entram só o ID, o assunto, a banca, as respostas e as anotações. Enunciado, alternativas e comentário do professor ficam de fora. */
+let cartoesImp = [];
+const ehFolha = n => !tudo.nodes.some(f => f.parent_id === n.id);
+const idCaderno = url => String(url || '').match(/cadernos?\/(\d+)/i)?.[1] || '';
+const textoDe = v => typeof v === 'string' ? v.trim() : '';
+const chaveMotivo = v => chaveTag(textoDe(v));
+function lerCartao(r) {
+  const ref = String(r.id || r.ref || '').replace(/^q/, '').match(/^\d+$/)?.[0] || '';
+  const datas = (Array.isArray(r.ds) ? r.ds : [r.d]).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d));
+  return { ref, datas: datas.length ? datas : [hoje()], assunto: textoDe(r.ass || r.assunto), codigo: textoDe(r.codigo).toUpperCase(),
+    banca: [textoDe(r.banca), textoDe(String(r.ano || ''))].filter(Boolean).join(' '), url: textoDe(r.url),
+    comentario: textoDe(r.comentario), erro: textoDe(r.erro), marcada: textoDe(r.marc), gabarito: textoDe(r.gab),
+    motivo: MOTIVOS.find(m => chaveMotivo(m) === chaveMotivo(r.motivo)) || '', vezes: Math.max(1, parseInt(r.v) || 1) };
+}
+// tópico: questão já cadastrada > código informado > link do caderno no plano do dia > nome igual ao assunto
+function topicoDoCartao(c) {
+  const ja = c.ref && tudo.nodes.find(n => (n.questoes || []).some(q => idLimpo(q.ref) === c.ref));
+  if (ja) return { no: ja, ja: true };
+  const porCodigo = (codigo, edital) => tudo.nodes.find(n => n.edital_id === edital && n.nome.startsWith(codigo + ' '));
+  if (c.codigo && porCodigo(c.codigo, atual)) return { no: porCodigo(c.codigo, atual) };
+  const id = idCaderno(c.url);
+  for (const ev of id ? tudo.agenda : []) {
+    for (const [, codigo, link] of String(ev.descricao).matchAll(/^([A-Z]\d{2}) [^:\n]*:\s*(https?:\S+)/gm)) {
+      const no = idCaderno(link) === id && porCodigo(codigo, ev.edital_id);
+      if (no) return { no };
+    }
+  }
+  const iguais = db.nodes.filter(n => ehFolha(n) && c.assunto && chaveTag(partesNome(n).titulo) === chaveTag(c.assunto));
+  return { no: iguais.length === 1 ? iguais[0] : null };
+}
+const importador = () => `<section class="card" id="imp"><h2>Importar cartões de erro</h2>
+  <p class="mu">Arquivo JSON com os erros. Você confere o tópico de cada um antes de gravar.</p>
+  <div class="row"><label class="anexar">Escolher arquivo JSON<input type="file" id="arq-cartoes" accept=".json,application/json"></label></div>
+  <div id="imp-previa" role="status"></div></section>`;
+function previaCartoes(texto) {
+  const alvo_ = $('#imp-previa');
+  let dados;
+  try { dados = JSON.parse(texto); } catch { alvo_.innerHTML = '<p class="bad">Não consegui ler esse JSON.</p>'; return; }
+  const lista = Array.isArray(dados) ? dados : dados?.erros;
+  cartoesImp = (Array.isArray(lista) ? lista : []).filter(Boolean).map(lerCartao).filter(c => c.ref || c.assunto);
+  if (!cartoesImp.length) { alvo_.innerHTML = '<p class="bad">Nenhum cartão no arquivo. Ele precisa de uma lista "erros" com id ou assunto.</p>'; return; }
+  const folhasImp = tudo.nodes.filter(ehFolha).sort((a, b) => caminho(a).localeCompare(caminho(b), 'pt'));
+  const opcoesImp = marcado => `<option value="">Escolha o tópico…</option>${tudo.editais.map(e => `<optgroup label="${esc(e.nome)}">${folhasImp.filter(n => n.edital_id === e.id)
+    .map(n => `<option value="${n.id}" ${n.id === marcado ? 'selected' : ''}>${esc(caminho(n))}</option>`).join('')}</optgroup>`).join('')}<option value="pular">Não importar</option>`;
+  alvo_.innerHTML = cartoesImp.map((c, i) => { const { no, ja } = topicoDoCartao(c);
+    return `<div class="linha-imp"><div><strong>${c.ref ? '#' + c.ref + ' · ' : ''}${esc(c.assunto || 'Sem assunto')}</strong>
+      <div class="mu">${esc([c.banca, c.comentario ? 'com definição' : 'sem definição', ja ? 'já cadastrada: só completa' : ''].filter(Boolean).join(' · '))}</div></div>
+      <select data-cartao="${i}" aria-label="Tópico do cartão ${i + 1}">${opcoesImp(no?.id)}</select></div>`; }).join('')
+    + `<div class="row"><button type="button" class="pri" data-acao="importar-cartoes">Importar ${cartoesImp.length} ${cartoesImp.length === 1 ? 'cartão' : 'cartões'}</button></div>`;
+}
+async function importarCartoes() {
+  const escolhas = cartoesImp.map((c, i) => $(`[data-cartao="${i}"]`).value);
+  if (escolhas.some(v => !v)) return alert('Escolha o tópico de todos os cartões (ou "Não importar").');
+  let novos = 0, completados = 0;
+  for (const [i, c] of cartoesImp.entries()) {
+    if (escolhas[i] === 'pular') continue;
+    const mesmaRef = q => c.ref ? idLimpo(q.ref) === c.ref : chaveTag(q.assunto || '') === chaveTag(c.assunto) && q.comentario === c.comentario;
+    const donos = tudo.nodes.filter(n => (n.questoes || []).some(mesmaRef));
+    const resposta = { ...(c.marcada && { respMarcada: c.marcada }), ...(c.gabarito && { respGabarito: c.gabarito }) };
+    // completa o que está vazio; o que você já escreveu não muda
+    const completar = q => { const datas = [...new Set([...(q.datas || []), ...c.datas])].sort();
+      return { ...resposta, ...q, datas, vezes: Math.max(q.vezes || 1, c.vezes), banca: q.banca || c.banca, comentario: q.comentario || c.comentario,
+        erro: q.erro || c.erro, motivo: q.motivo || c.motivo, dominado: datas.length > (q.datas || []).length ? false : q.dominado }; };
+    if (donos.length) {
+      for (const n of donos) await atualizar('nodes', n.id, { questoes: n.questoes.map(q => mesmaRef(q) ? completar(q) : q) });
+      completados++;
+    } else {
+      const no = tudo.nodes.find(n => n.id === escolhas[i]);
+      const q = { ...resposta, assunto: padronizar(c.assunto || partesNome(no).titulo), ref: c.ref, uid: crypto.randomUUID(), banca: c.banca, comentario: c.comentario,
+        erro: c.erro, motivo: c.motivo, imagens: [], datas: c.datas, vezes: c.vezes, editais: [no.edital_id] };
+      await atualizar('nodes', no.id, { questoes: [...(no.questoes || []), q] });
+      novos++;
+    }
+  }
+  cartoesImp = [];
+  $('#arq-cartoes').value = '';
+  $('#imp-previa').innerHTML = `<p class="ok">${novos} novo(s) e ${completados} já cadastrado(s) completado(s).</p><button type="button" class="link" data-acao="caderno-erros">Ver na Enciclopédia</button>`;
+}
+document.addEventListener('change', async e => {
+  if (e.target.id === 'arq-cartoes' && e.target.files[0]) previaCartoes(await e.target.files[0].text());
+});
 
 /* ---------- desenho ---------- */
 function filtrarFila() {
@@ -993,6 +1078,7 @@ document.addEventListener('click', async e => {
   }
   if (acao === 'apagar' && confirm('Apagar este registro?')) { await apagar(b.dataset.t, id); desenhar(); }
   if (acao === 'md') exportarMd();
+  if (acao === 'importar-cartoes') { b.disabled = true; await importarCartoes(); b.disabled = false; }
   if (acao === 'excluir-edital') await excluirEdital();
   if (acao === 'sair') { await sb.auth.signOut(); location.reload(); }
 });

@@ -291,3 +291,4 @@ button.novo-erro{position:fixed;right:24px;bottom:24px;border-radius:999px;z-ind
 .filtros-erros select{max-width:170px;padding:0 6px}
 .filtros-erros~div:last-of-type{padding-bottom:56px}
 .editar-erro{font-size:13px;padding:5px 12px;min-height:0}
+.linha-imp{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--ln)}.linha-imp select{max-width:460px}#imp-previa>.row{margin-top:10px}
