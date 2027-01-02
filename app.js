@@ -583,7 +583,7 @@ const cartaoErro = x => {
   const busca = semAcento([caminho(n), q.ref, q.banca, q.assunto && legivel(q.assunto), textoRico(q.comentario), textoRico(q.erro), textoRico(artigoDe(q.assunto)?.texto)].join(' '));
   return `<section class="erro" data-no="${n.id}" data-busca="${esc(busca)}"><div class="erro-corpo">${cabecaErro(x)}
       ${aberta ? '' : esconder ? `<div><button data-wiki="revelar" data-k="${k}">Mostrar definição</button></div>` : `<div>${definicaoDe(q)}</div>`}
-      <div class="row"><button class="link" data-wiki="ver-q" data-k="${k}" aria-expanded="${aberta}">${aberta ? '▾ Fechar questão' : '▸ Ver questão'}</button></div>
+      <div class="row"><button class="link" data-wiki="ver-q" data-k="${k}" aria-expanded="${aberta}">${aberta ? '▾ Fechar questão' : '▸ Ver questão'}</button>${aberta ? '' : `<button class="editar-erro" data-wiki="editar-q" data-q="${i}">✎ Editar</button>`}</div>
       ${aberta ? `<div class="mu">${esc(caminho(n))}</div>${cartaoQuestao(q, i, n)}<div class="row">
         ${q.assunto ? `<button data-wiki="artigo-tag" data-g="${esc(q.assunto)}">${artigoDe(q.assunto) ? 'Artigo' : '+ Artigo'}</button>` : ''}
         <button data-acao="registrar" data-id="${n.id}">Registrar bateria</button></div>` : ''}
