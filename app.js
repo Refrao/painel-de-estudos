@@ -244,15 +244,9 @@ const gabaritoDe = q => q.alternativas && q.gabarito != null ? (formatoDe(q) ===
 const imagensDe = q => (q.imagens || []).filter(i => /^data:image\/(png|jpe?g|gif|webp);base64,[A-Za-z0-9+/=]+$/.test(i.src))
   .map(i => `<img class="anexo" src="${i.src}" style="width:${+i.size || 320}px" alt="Imagem da definição">`).join('');
 const corpoQuestao = q => `${q.enunciado ? `<p class="texto-q">${esc(q.enunciado)}</p>` : ''}
-  ${q.tec && q.alternativas ? respostasTec(q) : ''}
   <div class="rotulo-def">Definição certa</div>
   ${q.comentario ? `<div class="definicao">${rico(q.comentario)}</div>` : `<p class="mu">${gabaritoDe(q) ? 'Gabarito: ' + esc(gabaritoDe(q)) : 'Sem definição ainda. Use o lápis para escrever.'}</p>`}
-  ${imagensDe(q)}
-  ${q.comProf ? `<details class="com-prof"><summary>Comentário do professor${q.prof ? ' · ' + esc(q.prof) : ''}</summary><div>${esc(q.comProf)}</div></details>` : ''}`;
-// questão vinda do TEC: alternativas, a que marquei e o gabarito
-const respostasTec = q => `<ul class="alts-tec">${q.alternativas.map((t, i) => {
-  const l = q.alternativas.length === 2 ? '' : letra(i) + ') ';
-  return `<li class="${i === q.gabarito ? 'gab' : i === q.marcada ? 'minha' : ''}">${l}${esc(t)}${i === q.gabarito ? ' <b>· gabarito</b>' : ''}${i === q.marcada ? ' <b>· marquei</b>' : ''}</li>`; }).join('')}</ul>`;
+  ${imagensDe(q)}`;
 
 // imagens dos dois formulários (novo erro e edição)
 const imgs = { 'f-questao': [], 'f-editar-q': [] };
@@ -586,7 +580,7 @@ const botoesRevisao = ({ q, i }) => `<div class="erro-acoes"><button class="rev-
 const cartaoErro = x => {
   const { q, i, n } = x, k = chaveQ(x), aberta = abertas.has(k) || (temaSel === n.id && (editQ === i || anotando === i));
   const esconder = wikiModo === 'ativa' && !reveladas.has(k);
-  const busca = semAcento([caminho(n), q.ref, q.banca, q.enunciado, q.assunto && legivel(q.assunto), textoRico(q.comentario), textoRico(q.erro), textoRico(artigoDe(q.assunto)?.texto)].join(' '));
+  const busca = semAcento([caminho(n), q.ref, q.banca, q.assunto && legivel(q.assunto), textoRico(q.comentario), textoRico(q.erro), textoRico(artigoDe(q.assunto)?.texto)].join(' '));
   return `<section class="erro" data-no="${n.id}" data-busca="${esc(busca)}"><div class="erro-corpo">${cabecaErro(x)}
       ${aberta ? '' : esconder ? `<div><button data-wiki="revelar" data-k="${k}">Mostrar definição</button></div>` : `<div>${definicaoDe(q)}</div>`}
       <div class="row"><button class="link" data-wiki="ver-q" data-k="${k}" aria-expanded="${aberta}">${aberta ? '▾ Fechar questão' : '▸ Ver questão'}</button>${aberta ? '' : `<button class="editar-erro" data-wiki="editar-q" data-q="${i}">✎ Editar</button>`}</div>
@@ -877,7 +871,6 @@ const telas = {
         ${sel('id="filtro-wiki"', 'Edital', filtroWiki, [['', 'Todos os editais'], ...tudo.editais.map(e => [e.id, e.nome])])}
         <div class="modos">${modo('lista', 'Lista compacta')}${modo('ativa', 'Revisão ativa')}</div></div>
       ${topico ? topoTopico(topico) : ''}
-      ${typeof caixaTec === 'function' ? caixaTec() : ''}
       ${lista.length ? resumoTipos(lista) + lista.map(cartaoErro).join('')
         : `<div class="vazio">${todos.length ? 'Nenhum erro com estes filtros.' : 'Nenhum erro cadastrado. Use "+ Novo erro".'}</div>`}
       <div><button class="link mu" data-acao="md">Exportar em Markdown</button></div>
