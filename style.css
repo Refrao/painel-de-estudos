@@ -291,3 +291,14 @@ button.novo-erro{position:fixed;right:24px;bottom:24px;border-radius:999px;z-ind
 .filtros-erros select{max-width:170px;padding:0 6px}
 .filtros-erros~div:last-of-type{padding-bottom:56px}
 .editar-erro{font-size:13px;padding:5px 12px;min-height:0}
+/* importação do TEC */
+.caixa-tec summary{cursor:pointer;font-weight:600}
+.caixa-tec[open] summary{margin-bottom:10px}
+.linha-tec{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--ln)}
+.linha-tec select{max-width:420px}
+#colar-tec{flex:1;min-width:180px}
+.alts-tec{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:6px}
+.alts-tec li{padding:6px 10px;border-radius:6px;border:1px solid var(--ln)}
+.alts-tec li.gab{border-color:var(--ok)}.alts-tec li.minha{border-color:var(--bad)}
+.com-prof div{white-space:pre-wrap;line-height:1.5;margin-top:8px}
+.caixa-tec:not([open]) summary{margin-bottom:0}.caixa-tec:not([open]){padding-bottom:18px}
