@@ -1276,7 +1276,7 @@ document.addEventListener('submit', async e => {
       // teve erro ou chute consciente: continua aqui para cadastrar as questões para revisão
       if (d.acertos < d.total || d.chutes) {
         alvo = d.node_id; desenhar();
-        return $('#f-questao').scrollIntoView({ block: 'start' });
+        return $('#imp')?.scrollIntoView({ block: 'start' });
       }
       alvo = null; tab = 'fila';
     }
@@ -1417,3 +1417,17 @@ async function iniciar() {
   desenhar();
 }
 iniciar();
+
+/* ---------- tema claro / escuro ---------- */
+{
+  const botao = document.getElementById('tema');
+  const claro = () => document.documentElement.dataset.tema === 'claro';
+  const rotular = () => { botao.textContent = claro() ? '☾ Escuro' : '☀ Claro'; };
+  botao.addEventListener('click', () => {
+    const novo = claro() ? 'escuro' : 'claro';
+    document.documentElement.dataset.tema = novo;
+    try { localStorage.setItem('tema', novo); } catch {}
+    rotular();
+  });
+  rotular();
+}
